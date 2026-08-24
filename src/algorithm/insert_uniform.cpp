@@ -13,7 +13,6 @@ void insert_available_uniform_single_reinsert(State& st, const GTSPData& data) {
     std::vector<int>& set_repres = st.solution.set_repres;
     int& distance = st.solution.distance;
 
-    // Track sets that still contain at least one available vertex.
     dbs_t available_sets(data.n_sets);
     for(int i = 0; i < data.n_sets; i++) {
         if(set_repres[i] == -1) {
@@ -21,7 +20,6 @@ void insert_available_uniform_single_reinsert(State& st, const GTSPData& data) {
         }
     }
 
-    // Seed an empty partial solution with a uniformly selected set and vertex.
     if(cycle_start == -1) {
         int random_vertex_set = pick_random_one(available_sets, st.rng);
 
@@ -109,7 +107,6 @@ void insert_available_uniform_single_no_reinsert(State& st, const GTSPData& data
     std::vector<int>& set_repres = st.solution.set_repres;
     int& distance = st.solution.distance;
 
-    // In the no-reinsert variant, only currently unrepresented sets are eligible.
     dbs_t available_sets(data.n_sets);
     for(int i = 0; i < data.n_sets; i++) {
         if(set_repres[i] == -1) {
@@ -117,18 +114,17 @@ void insert_available_uniform_single_no_reinsert(State& st, const GTSPData& data
         }
     }
 
-    // Seed an empty partial solution with a random eligible set and vertex.
     if(cycle_start == -1) {
         //int random_vertex = pick_random_one(available_vertices, st.rng);
         //int random_vertex_set = data.vertex_to_set_map[random_vertex];
         int random_vertex_set = pick_random_one(available_sets, st.rng);
         int random_vertex = pick_random_one(available_vertices & data.set_to_vertices_map[random_vertex_set], st.rng);
 
-        // Consuming a set makes all its remaining vertices unavailable.
+        // Makes all the rest of vertices from the random_vertex_set unavailable
         available_sets.reset(random_vertex_set);
         available_vertices = available_vertices & ~(data.set_to_vertices_map[random_vertex_set]);
 
-        // Represent the initial one-set solution as a self-loop.
+        // Set initial solution
         cycle[random_vertex_set] = {random_vertex_set, random_vertex_set};
         cycle_start = random_vertex_set;
         set_repres[random_vertex_set] = random_vertex;
@@ -189,7 +185,6 @@ void insert_available_uniform_all_reinsert(State& st, const GTSPData& data) {
             continue;
         }
 
-        // Test every available vertex from the selected set on a copy of the solution.
         Solution best_solution = st.solution;
         int best_vertex = -1;
         bool found_candidate = false;
@@ -207,7 +202,6 @@ void insert_available_uniform_all_reinsert(State& st, const GTSPData& data) {
             }
         }
 
-        // This guard handles an inconsistent available-set mask in debug builds.
         if(best_vertex == -1) {
             if(DEBUG_CHECKING) throw std::runtime_error("The set has less than 1 available member");
             available_sets.reset(random_vertex_set);
@@ -215,13 +209,11 @@ void insert_available_uniform_all_reinsert(State& st, const GTSPData& data) {
         }
 
         const bool missing_set = set_repres[random_vertex_set] == -1;
-        // Each selected vertex is consumed even when its candidate solution is rejected.
         available_vertices.reset(best_vertex);
         if(!(available_vertices & data.set_to_vertices_map[random_vertex_set]).any()) {
             available_sets.reset(random_vertex_set);
         }
 
-        // Missing sets must be inserted; represented sets are replaced only on improvement.
         if(missing_set || best_solution.distance < distance) {
             st.solution = best_solution;
         }
@@ -262,13 +254,14 @@ void insert_available_uniform_all_no_reinsert(State& st, const GTSPData& data) {
         int random_vertex_set = pick_random_one(available_sets, st.rng);
         if (random_vertex_set == -1) return;
 
-        // A selected set is processed exactly once in this variant.
         available_sets.reset(random_vertex_set);
         available_vertices = available_vertices & ~(data.set_to_vertices_map[random_vertex_set]);
 
         dbs_t vertices_to_test = data.set_to_vertices_map[random_vertex_set];
 
-        // Evaluate every member of the selected set and retain its cheapest insertion.
+        // If set that picked vertex belongs to does not have representitive yet, just add in vertex directly
+        //insert_vertex(random_vertex, st.solution, data);
+        
         Solution best_solution = st.solution;
         std::size_t vertex = vertices_to_test.find_first(); if (DEBUG_CHECKING && vertex == dbs_t::npos) throw std::runtime_error("The set has less than 1 members");
         insert_vertex(vertex, best_solution, data);
@@ -279,7 +272,6 @@ void insert_available_uniform_all_no_reinsert(State& st, const GTSPData& data) {
 
             if(new_solution.distance < best_solution.distance) best_solution = new_solution;
         }
-        // The set is missing, so its best candidate is always added to the solution.
         st.solution = best_solution;
     }
 }

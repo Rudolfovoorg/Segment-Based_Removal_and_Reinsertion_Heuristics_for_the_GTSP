@@ -12,7 +12,6 @@ namespace {
 bool read_gtsp_lib_instance_text(const std::filesystem::path& path,
                                  ExperimentInstanceData& inst,
                                  std::string& error) {
-    // GTSP-LIB text instances begin with N, M, symmetry, and triangle fields.
     std::ifstream in(path);
     if (!in) {
         error = "Failed to open instance file: " + path.string();
@@ -42,7 +41,6 @@ bool read_gtsp_lib_instance_text(const std::filesystem::path& path,
     inst.vertex_to_set_map.assign(inst.n_vertices, -1);
     inst.set_to_vertices_map.assign(inst.n_sets, dbs_t(inst.n_vertices));
 
-    // Build both set mappings while converting file vertices from one-based indexing.
     for (int set_idx = 0; set_idx < inst.n_sets; ++set_idx) {
         int count = 0;
         if (!(in >> count)) {
@@ -65,7 +63,6 @@ bool read_gtsp_lib_instance_text(const std::filesystem::path& path,
         }
     }
 
-    // The remainder of the file is a dense n-by-n distance matrix.
     inst.distances.assign(inst.n_vertices,
                           std::vector<double>(inst.n_vertices, 0.0));
     for (int i = 0; i < inst.n_vertices; ++i) {
@@ -85,7 +82,6 @@ bool read_gtsp_lib_instance_text(const std::filesystem::path& path,
 bool read_gtsp_lib_cluster_count(const std::filesystem::path& path,
                                  int& cluster_count,
                                  std::string& error) {
-    // Read only the first two fields when full instance data is unnecessary.
     std::ifstream in(path);
     if (!in) {
         error = "Failed to open instance file: " + path.string();
@@ -118,7 +114,6 @@ bool read_gtsp_lib_cluster_count(const std::filesystem::path& path,
 bool read_gtsp_lib_official_best(const std::filesystem::path& instance_path,
                                  long long& official_best,
                                  std::string& error) {
-    // Official values are stored in a matching SolutionsText file.
     const std::filesystem::path solution_path =
         std::filesystem::path("data/gtsp_lib") / "SolutionsText" /
         (instance_path.stem().string() + ".txt");
@@ -147,7 +142,6 @@ unsigned long long gtsp_lib_max_iter(int k, int n) {
 
     const long double clusters = static_cast<long double>(k);
     const long double vertices = static_cast<long double>(n);
-    // Preserve the legacy k^4 / n iteration-budget formula.
     const long double iterations =
         clusters * clusters * clusters * clusters / vertices;
     return static_cast<unsigned long long>(iterations);
@@ -164,9 +158,8 @@ ExperimentConfig make_gtsp_lib_config() {
     config.instance_processing_order =
         InstanceProcessingOrder::DescendingByClusters;
     config.max_seconds = 0.0;
-    // Limit work by vertex insertions instead of iterations or wall-clock time.
-    config.max_iter = {};
     //config.max_iter = gtsp_lib_max_iter;
+    config.max_iter = {};
     config.insert_vertex_limit = [](int k, int n, int s) {
         if (n <= 0 || s <= 0 || k <= 0) {
             throw std::runtime_error(
@@ -175,13 +168,11 @@ ExperimentConfig make_gtsp_lib_config() {
         const long double clusters = static_cast<long double>(k);
         const long double vertices = static_cast<long double>(n);
         const long double max_cluster_size = static_cast<long double>(s);
-        // Use the n s k^2.5 insertion budget applied in the main experiments.
         const long double limit =
             vertices * max_cluster_size * std::pow(clusters, 2.5L);
         return static_cast<unsigned long long>(limit);
     };
     config.runs_per_variant = 100;
-    // Evaluate every combination of selection, scope, and reinsertion strategy.
     config.variants = {
         WEIGHTED_SINGLE_REINSERT,
         WEIGHTED_SINGLE_NO_REINSERT,
@@ -204,7 +195,6 @@ void run_gtsp_lib_experiment(int first_instance, int last_instance) {
     run_experiment(make_gtsp_lib_config(), first_instance, last_instance);
 }
 
-// Preserve the original experiment entry point used by existing callers.
 void run_experiment1(int first_instance, int last_instance) {
     run_gtsp_lib_experiment(first_instance, last_instance);
 }

@@ -21,7 +21,6 @@
 
 namespace {
 
-// A pair job identifies one instance and heuristic variant combination.
 struct PairJob {
     std::size_t sequence;
     std::size_t instance_index;
@@ -33,13 +32,11 @@ struct SeedJob {
     uint32_t seed;
 };
 
-// Metadata required for ordering instances before their full data is loaded.
 struct InstanceEntry {
     std::filesystem::path path;
     int cluster_count = 0;
 };
 
-// Shared state for all seeded repetitions of one instance/variant pair.
 struct PairRunState {
     PairJob job{};
     std::filesystem::path instance_path;
@@ -61,7 +58,6 @@ struct PairRunState {
 };
 
 std::tm make_local_time(std::time_t value) {
-    // Use the platform-specific thread-safe local-time conversion.
     std::tm result{};
 #if defined(_WIN32)
     localtime_s(&result, &value);
@@ -74,13 +70,11 @@ std::tm make_local_time(std::time_t value) {
 bool validate_solution_vertices(const std::vector<int>& solution,
                                 const ExperimentInstanceData& inst,
                                 std::string& error) {
-    // A valid GTSP solution selects exactly one vertex for each set.
     if (static_cast<int>(solution.size()) != inst.n_sets) {
         error = "Solution size does not match number of sets";
         return false;
     }
 
-    // Confirm that every selected vertex exists and belongs to a distinct set.
     std::vector<bool> seen_set(inst.n_sets, false);
     for (int v : solution) {
         if (v < 0 || v >= inst.n_vertices) {
@@ -124,13 +118,11 @@ int load_cluster_count_or_throw(const ExperimentConfig& config,
     int cluster_count = 0;
     std::string error;
     if (config.load_cluster_count) {
-        // Prefer the lightweight metadata loader when the experiment provides one.
         if (!config.load_cluster_count(instance_path, cluster_count, error)) {
             throw std::runtime_error("Failed to read cluster count for " +
                                      instance_path.string() + ": " + error);
         }
     } else {
-        // Fall back to loading the complete instance to obtain its set count.
         ExperimentInstanceData inst;
         if (!config.load_instance(instance_path, inst, error)) {
             throw std::runtime_error("Failed to read instance metadata for " +
@@ -148,7 +140,6 @@ int load_cluster_count_or_throw(const ExperimentConfig& config,
 
 int max_cluster_size_or_throw(const ExperimentInstanceData& inst,
                               const std::filesystem::path& instance_path) {
-    // Derive s directly from the number of vertices assigned to each set.
     int max_cluster_size = 0;
     for (const dbs_t& vertices : inst.set_to_vertices_map) {
         max_cluster_size = std::max(
@@ -165,7 +156,6 @@ int max_cluster_size_or_throw(const ExperimentInstanceData& inst,
 
 long long compute_distance(const std::vector<int>& solution,
                            const ExperimentInstanceData& inst) {
-    // Include the closing edge from the final representative to the first one.
     long long total = 0;
     for (int i = 0; i < inst.n_sets; ++i) {
         const int from = solution[i];
@@ -185,7 +175,6 @@ bool run_test(const ExperimentInstanceData& inst,
               std::vector<int>& solution,
               int& heuristic_distance,
               std::string& error) {
-    // Construct independent algorithm data for one seeded repetition.
     GTSPData data(
         inst.distances,
         inst.set_to_vertices_map,
@@ -215,7 +204,6 @@ void validate_run_or_throw(const std::vector<int>& solution,
                            const std::filesystem::path& instance_path,
                            Variant variant,
                            uint32_t seed) {
-    // Validate both GTSP feasibility and the distance reported by the heuristic.
     std::string error;
     if (!validate_solution_vertices(solution, inst, error)) {
         throw std::runtime_error(
@@ -247,6 +235,9 @@ const char* variant_name(Variant variant) {
         case UNIFORM_SINGLE_NO_REINSERT: return "UNIFORM_SINGLE_NO_REINSERT";
         case UNIFORM_ALL_REINSERT: return "UNIFORM_ALL_REINSERT";
         case UNIFORM_ALL_NO_REINSERT: return "UNIFORM_ALL_NO_REINSERT";
+        case UNIFORM_SINGLE_REINSERT_FAST: return "UNIFORM_SINGLE_REINSERT_FAST";
+        case UNIFORM_ALL_REINSERT_FAST: return "UNIFORM_ALL_REINSERT_FAST";
+        case UNIFORM_ALL_NO_REINSERT_FAST: return "UNIFORM_ALL_NO_REINSERT_FAST";
         default: return "UNKNOWN";
     }
 }
@@ -258,7 +249,6 @@ bool natural_filename_less(const std::filesystem::path& lhs,
 
     std::size_t i = 0;
     std::size_t j = 0;
-    // Compare digit runs numerically while comparing other characters directly.
     while (i < a.size() && j < b.size()) {
         const unsigned char ca = static_cast<unsigned char>(a[i]);
         const unsigned char cb = static_cast<unsigned char>(b[j]);
@@ -272,7 +262,6 @@ bool natural_filename_less(const std::filesystem::path& lhs,
             while (i < a.size() && a[i] == '0') ++i;
             while (j < b.size() && b[j] == '0') ++j;
 
-            // Number length avoids integer conversion and handles arbitrarily long runs.
             std::size_t a_end = i;
             std::size_t b_end = j;
             while (a_end < a.size() &&
@@ -291,7 +280,6 @@ bool natural_filename_less(const std::filesystem::path& lhs,
             const int cmp = a.compare(i, a_len, b, j, b_len);
             if (cmp != 0) return cmp < 0;
 
-            // For equal numeric values, place the representation with fewer zeros first.
             const std::size_t a_total_digits = a_end - a_start;
             const std::size_t b_total_digits = b_end - b_start;
             if (a_total_digits != b_total_digits) {
@@ -314,7 +302,6 @@ bool natural_filename_less(const std::filesystem::path& lhs,
 void run_experiment(const ExperimentConfig& config,
                     int first_instance,
                     int last_instance) {
-    // Reject invalid configurations before creating directories or worker threads.
     if (config.processors == 0) {
         throw std::runtime_error("processors must be >= 1.");
     }
@@ -323,6 +310,9 @@ void run_experiment(const ExperimentConfig& config,
     }
     if (config.runs_per_variant == 0) {
         throw std::runtime_error("runs_per_variant must be >= 1.");
+    }
+    if (config.results_directory_prefix.empty()) {
+        throw std::runtime_error("results_directory_prefix must not be empty.");
     }
     if (config.variants.empty()) {
         throw std::runtime_error("At least one variant must be configured.");
@@ -336,7 +326,6 @@ void run_experiment(const ExperimentConfig& config,
     const bool use_insert_vertex_limit =
         static_cast<bool>(config.insert_vertex_limit);
 
-    // At least one stopping criterion must place a finite bound on each run.
     if (!use_time_limit && !use_iter_limit && !use_insert_vertex_limit) {
         throw std::runtime_error(
             "At least one of max_seconds, max_iter, or insert_vertex_limit must be set.");
@@ -345,9 +334,8 @@ void run_experiment(const ExperimentConfig& config,
     const double heuristic_max_seconds =
         use_time_limit ? config.max_seconds : std::numeric_limits<double>::max();
 
-    // Encode active limits and repetition count in the result directory name.
     std::ostringstream results_dir_name;
-    results_dir_name << "experiment_results_";
+    results_dir_name << config.results_directory_prefix << "_";
     bool has_limit_name = false;
     auto append_limit_separator = [&]() {
         if (has_limit_name) {
@@ -372,7 +360,6 @@ void run_experiment(const ExperimentConfig& config,
     const std::filesystem::path results_dir =
         config.data_dir / results_dir_name.str();
 
-    // Require confirmation before lazily replacing files in an existing result tree.
     if (std::filesystem::exists(results_dir)) {
         std::cout << "Folder \"" << results_dir.string()
                   << "\" already exists. Existing result files will be overwritten lazily.\n"
@@ -394,21 +381,29 @@ void run_experiment(const ExperimentConfig& config,
         std::filesystem::create_directories(results_dir / variant_name(variant));
     }
 
-    // Discover matching instances and load only the metadata needed for sorting.
     std::vector<InstanceEntry> instances;
     for (const auto& entry : std::filesystem::directory_iterator(config.instances_dir)) {
         if (entry.is_regular_file() &&
-            entry.path().extension() == config.instance_extension) {
+            entry.path().extension() == config.instance_extension &&
+            (config.instance_stems.empty() ||
+             std::find(config.instance_stems.begin(),
+                       config.instance_stems.end(),
+                       entry.path().stem().string()) != config.instance_stems.end())) {
             instances.push_back({
                 entry.path(),
                 load_cluster_count_or_throw(config, entry.path())
             });
         }
     }
+
+    if (!config.instance_stems.empty() &&
+        instances.size() != config.instance_stems.size()) {
+        throw std::runtime_error(
+            "The number of matching instance files does not match the configured instance whitelist.");
+    }
     std::sort(instances.begin(),
               instances.end(),
               [&](const InstanceEntry& lhs, const InstanceEntry& rhs) {
-                  // Cluster count is primary; natural filename order breaks ties.
                   if (lhs.cluster_count != rhs.cluster_count) {
                       return config.instance_processing_order ==
                                      InstanceProcessingOrder::DescendingByClusters
@@ -436,14 +431,12 @@ void run_experiment(const ExperimentConfig& config,
             std::to_string(available_instances) + ").");
     }
 
-    // User-facing instance bounds are one-based and inclusive.
     const auto selected_begin = instances.begin() + (first_instance - 1);
     const auto selected_end = instances.begin() + last_instance;
     const std::vector<InstanceEntry> selected_instances(
         selected_begin,
         selected_end);
 
-    // Expand selected instances and variants into deterministically ordered pair jobs.
     std::vector<PairJob> jobs;
     jobs.reserve(selected_instances.size() * config.variants.size());
     for (std::size_t instance_index = 0;
@@ -479,7 +472,6 @@ void run_experiment(const ExperimentConfig& config,
         return;
     }
 
-    // Load invariant instance metadata once before repetitions run in parallel.
     std::vector<int> selected_n_vertices(selected_instances.size(), 0);
     std::vector<int> selected_max_cluster_size(selected_instances.size(), 0);
     std::vector<long long> selected_official_best(selected_instances.size(), 0);
@@ -524,7 +516,6 @@ void run_experiment(const ExperimentConfig& config,
         }
     }
 
-    // Prepare output paths, limits, and per-seed storage for every pair.
     std::vector<std::unique_ptr<PairRunState>> pair_states;
     pair_states.reserve(jobs.size());
     for (const PairJob& job : jobs) {
@@ -571,7 +562,6 @@ void run_experiment(const ExperimentConfig& config,
         state->temp_dir =
             variant_dir / (instance_path.stem().string() + ".tmp");
 
-        // Final files are replaced only when their pair is selected for this run.
         if (std::filesystem::exists(state->out_path)) {
             if (!std::filesystem::remove(state->out_path)) {
                 throw std::runtime_error(
@@ -601,7 +591,6 @@ void run_experiment(const ExperimentConfig& config,
         pair_states.push_back(std::move(state));
     }
 
-    // Flatten pair repetitions into independent seed jobs for dynamic scheduling.
     std::vector<SeedJob> seed_jobs;
     seed_jobs.reserve(total_repetition_jobs);
     for (std::size_t pair_index = 0;
@@ -618,7 +607,6 @@ void run_experiment(const ExperimentConfig& config,
     std::mutex exception_mutex;
     std::mutex cout_mutex;
 
-    // Preserve the first worker failure and ask all workers to stop taking jobs.
     auto capture_exception = [&]() {
         {
             std::lock_guard<std::mutex> lock(exception_mutex);
@@ -637,7 +625,6 @@ void run_experiment(const ExperimentConfig& config,
     };
 
     auto report_pair_started = [&](PairRunState& state) {
-        // Only the first seed reaching a pair prints its start message.
         bool expected = false;
         if (!state.started.compare_exchange_strong(expected, true)) {
             return;
@@ -660,7 +647,6 @@ void run_experiment(const ExperimentConfig& config,
     };
 
     auto combine_pair = [&](PairRunState& state) {
-        // Compute pair-level statistics after all seeded repetitions complete.
         std::vector<int> sorted_results = state.results;
         std::sort(sorted_results.begin(), sorted_results.end());
 
@@ -679,7 +665,6 @@ void run_experiment(const ExperimentConfig& config,
                 : static_cast<double>(sorted_results[count / 2]);
 
         {
-            // Merge deterministic seed-order traces followed by a summary.
             std::ofstream out(state.out_path, std::ios::trunc);
             if (!out) {
                 throw std::runtime_error("Failed to open output file: " +
@@ -739,7 +724,6 @@ void run_experiment(const ExperimentConfig& config,
             out << "Median: " << median << "\n";
         }
 
-        // Temporary seed traces are no longer needed after a successful merge.
         std::error_code temp_cleanup_error;
         std::filesystem::remove_all(state.temp_dir, temp_cleanup_error);
         if (temp_cleanup_error) {
@@ -754,7 +738,6 @@ void run_experiment(const ExperimentConfig& config,
         const uint32_t seed = seed_job.seed;
         report_pair_started(state);
 
-        // Each worker loads its own instance copy to avoid shared mutable data.
         ExperimentInstanceData inst;
         std::string load_error;
         if (!config.load_instance(state.instance_path, inst, load_error)) {
@@ -810,14 +793,12 @@ void run_experiment(const ExperimentConfig& config,
                               seed);
         state.results[seed] = heuristic_distance;
 
-        // The final finishing seed atomically claims responsibility for combining output.
         if (state.remaining.fetch_sub(1) == 1) {
             combine_pair(state);
         }
     };
 
     auto worker = [&]() {
-        // Workers claim seed jobs through one atomic index until work ends or one fails.
         while (!stop_requested.load()) {
             const std::size_t seed_job_index = next_seed_job.fetch_add(1);
             if (seed_job_index >= seed_jobs.size()) {
@@ -842,7 +823,6 @@ void run_experiment(const ExperimentConfig& config,
         thread.join();
     }
 
-    // Remove partial traces before propagating a worker exception to the caller.
     if (first_exception) {
         cleanup_temp_dirs();
         std::rethrow_exception(first_exception);

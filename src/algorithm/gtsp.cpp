@@ -26,7 +26,6 @@ std::tm make_local_time(std::time_t value) {
 }
 
 std::string format_elapsed_time(std::chrono::steady_clock::duration elapsed) {
-    // Use microseconds as the common unit because it is the smallest displayed unit.
     const long long total_us = std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
 
     constexpr long long us_per_ms = 1000;
@@ -35,7 +34,6 @@ std::string format_elapsed_time(std::chrono::steady_clock::duration elapsed) {
     constexpr long long us_per_hour = 60 * us_per_minute;
     constexpr long long us_per_day = 24 * us_per_hour;
 
-    // Decompose the duration from the largest unit to the smallest.
     long long remaining = total_us;
     const long long days = remaining / us_per_day;
     remaining %= us_per_day;
@@ -49,7 +47,6 @@ std::string format_elapsed_time(std::chrono::steady_clock::duration elapsed) {
     const long long microseconds = remaining % us_per_ms;
 
     std::ostringstream out;
-    // Omit leading zero-valued units, but retain lower units after the first one.
     if (days > 0) out << days << "d ";
     if (hours > 0 || days > 0) out << hours << "h ";
     if (minutes > 0 || hours > 0 || days > 0) out << minutes << "m ";
@@ -61,11 +58,9 @@ std::string format_elapsed_time(std::chrono::steady_clock::duration elapsed) {
 
 std::string format_solution_output(const Solution& solution, std::chrono::steady_clock::duration elapsed) {
     std::ostringstream out;
-    // Fixed-width fields keep successive progress lines aligned and easy to scan.
     out << "Time: " << std::left << std::setw(24) << format_elapsed_time(elapsed)
         << ", Size: " << std::right << std::setw(10) << solution.distance;
 
-    // Remove vertex-list formatting entirely when detailed output is disabled.
     if constexpr (PRINT_VERTICES_IN_OUTPUT) {
         out << ", Vertices: [";
 
@@ -74,14 +69,12 @@ std::string format_solution_output(const Solution& solution, std::chrono::steady
             solution.cycle_start < static_cast<int>(solution.cycle.size())) {
             int curr_set = solution.cycle_start;
             bool first = true;
-            // The visit limit prevents an invalid cycle from causing an infinite loop.
             for (std::size_t visited = 0; visited < solution.cycle.size(); ++visited) {
                 if (!first) out << ',';
                 out << solution.set_repres[curr_set];
                 first = false;
 
                 curr_set = solution.cycle[curr_set].second;
-                // Stop after closing the cycle or encountering an invalid successor.
                 if (curr_set == solution.cycle_start ||
                     curr_set < 0 ||
                     curr_set >= static_cast<int>(solution.cycle.size())) {
@@ -101,12 +94,10 @@ std::string format_solution_output(const Solution& solution, std::chrono::steady
     const std::vector<int>& set_repres = solution.set_repres;
     const int n_sets = static_cast<int>(cycle.size());
 
-    // Both arrays must describe the same set-indexed cycle structure.
     if (static_cast<int>(set_repres.size()) != n_sets) {
         return false;
     }
 
-    // Verify that absent sets are detached and present sets have valid neighbors.
     int present_sets = 0;
     for (int set_idx = 0; set_idx < n_sets; ++set_idx) {
         const int prev = cycle[set_idx].first;
@@ -126,12 +117,10 @@ std::string format_solution_output(const Solution& solution, std::chrono::steady
         }
     }
 
-    // An empty partial solution must not define a cycle starting point.
     if (present_sets == 0) {
         return solution.cycle_start == -1;
     }
 
-    // A non-empty cycle must start at a set with a selected representative.
     if (solution.cycle_start < 0 || solution.cycle_start >= n_sets) {
         return false;
     }
@@ -142,7 +131,6 @@ std::string format_solution_output(const Solution& solution, std::chrono::steady
     std::vector<unsigned char> visited(static_cast<std::size_t>(n_sets), 0);
     int visited_sets = 0;
     int current = solution.cycle_start;
-    // Traverse the cycle once, rejecting repeated sets before returning to the start.
     do {
         if (visited[static_cast<std::size_t>(current)] != 0) {
             return false;
@@ -158,7 +146,6 @@ std::string format_solution_output(const Solution& solution, std::chrono::steady
         if (set_repres[prev] == -1 || set_repres[next] == -1) {
             return false;
         }
-        // Neighbor links must be consistent in both directions.
         if (cycle[prev].second != current || cycle[next].first != current) {
             return false;
         }
@@ -166,7 +153,6 @@ std::string format_solution_output(const Solution& solution, std::chrono::steady
         current = next;
     } while (current != solution.cycle_start);
 
-    // Every represented set must belong to this single connected cycle.
     return visited_sets == present_sets;
 }
 
@@ -177,17 +163,14 @@ int total_distance(const State& st, const GTSPData& data) {
     const std::vector<int>& set_repres = st.solution.set_repres;
     const int cycle_start = st.solution.cycle_start;
 
-    // Return a sentinel value when the solution does not define a valid cycle start.
     if (cycle_start < 0 || cycle_start >= static_cast<int>(cycle.size())) {
         return -1;
     }
 
-    // A one-set cycle contributes the representative's self-loop distance.
     if (cycle[cycle_start].second == cycle_start) {
         return data.distances[set_repres[cycle_start]][set_repres[cycle_start]];
     }
 
-    // Follow successor links and include every edge, including the edge back to the start.
     int curr_pos = cycle_start;
     int distance_sum = 0;
     do {
@@ -256,13 +239,11 @@ void insert_or_replace_vertex(int vertex, Solution& solution_partial, const GTSP
     int& distance = solution_partial.distance;
 
     const int vertex_set = data.vertex_to_set_map[vertex];
-    // Insert directly when the vertex's set is not represented in the partial solution.
     if (set_repres[vertex_set] == -1) {
         insert_vertex(vertex, solution_partial, data);
         return;
     }
 
-    // A self-loop indicates that this set is the only set currently in the cycle.
     if (vertex_set == cycle[vertex_set].first) {
         cycle[vertex_set] = {vertex_set, vertex_set};
         cycle_start = vertex_set;
@@ -271,7 +252,6 @@ void insert_or_replace_vertex(int vertex, Solution& solution_partial, const GTSP
         return;
     }
 
-    // Remove the current representative's set and reconnect its two neighbors.
     const int prev = cycle[vertex_set].first;
     const int next = cycle[vertex_set].second;
     cycle[prev].second = next;
@@ -279,7 +259,6 @@ void insert_or_replace_vertex(int vertex, Solution& solution_partial, const GTSP
     cycle[vertex_set] = {-1, -1};
     if (vertex_set == cycle_start) cycle_start = prev;
 
-    // Replace the two incident edges with the direct edge between the neighbors.
     const int removed_repres = set_repres[vertex_set];
     distance = distance
         - data.distances[set_repres[prev]][removed_repres]
@@ -287,7 +266,6 @@ void insert_or_replace_vertex(int vertex, Solution& solution_partial, const GTSP
         + data.distances[set_repres[prev]][set_repres[next]];
     set_repres[vertex_set] = -1;
 
-    // Reinsert the requested vertex at its best position in the shortened cycle.
     insert_vertex(vertex, solution_partial, data);
 }
 
@@ -311,6 +289,13 @@ std::pair<std::vector<int>, int> gtsp_heuristic(GTSPData& data,
                                                 unsigned long long max_iter,
                                                 double max_seconds,
                                                 unsigned long long insert_vertex_limit) {
+    if(data.variant == UNIFORM_SINGLE_REINSERT_FAST ||
+       data.variant == UNIFORM_ALL_REINSERT_FAST ||
+       data.variant == UNIFORM_ALL_NO_REINSERT_FAST) {
+        return gtsp_heuristic_fast(
+            data, max_iter, max_seconds, insert_vertex_limit);
+    }
+
     if (max_iter == std::numeric_limits<unsigned long long>::max() &&
         max_seconds == std::numeric_limits<double>::max() &&
         insert_vertex_limit == std::numeric_limits<unsigned long long>::max()) {
@@ -406,6 +391,14 @@ std::pair<std::vector<int>, int> gtsp_heuristic(GTSPData& data,
         // and second one how many sets to remove from the cycle.
         int set_to_remove = set_dist(st.rng);
         int number_to_remove = count_dist(st.rng);
+
+        // Copy solution
+        /*
+        std::vector<std::pair<int, int>> new_cycle = cycle;
+        int new_cycle_start = cycle_start;
+        std::vector<int> new_set_repres = set_repres;
+        int new_distance;
+        */
 
         
         // If we are not removing all of set

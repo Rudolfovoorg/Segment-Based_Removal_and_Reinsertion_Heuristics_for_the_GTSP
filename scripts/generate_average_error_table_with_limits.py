@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-RESULTS_DIR_NAME = "experiment_results_insert_vertex_limit_100runs"
-OUTPUT_FILENAME = "average_error_table.tex"
-# Labels are formatted for LaTeX, while keys and candidates identify directories.
+RESULTS_DIR_NAME = "experiment_fast_results_insert_vertex_limit_10runs"
+OUTPUT_FILENAME = "average_error_table_with_limits.tex"
+RUNS_TO_AVERAGE = 10
 DATASETS = (
     ("GTSP\\_LIB", "gtsp", ("gtsp_lib", "gtsp")),
     ("BAF\\_LIB", "baf", ("baf_lib", "baf")),
@@ -27,11 +27,10 @@ REFERENCE_ERRORS = {
 }
 REFERENCE_HEADERS = ("LNS", "LKH", "MA", "Basic ILS", "Refined ILS")
 COMPUTED_METHODS = (
-    ("USWR", "UNIFORM_SINGLE_REINSERT"),
-    ("UAWR", "UNIFORM_ALL_REINSERT"),
-    ("UANR", "UNIFORM_ALL_NO_REINSERT"),
+    ("USWRf", "UNIFORM_SINGLE_REINSERT_FAST"),
+    ("UAWRf", "UNIFORM_ALL_REINSERT_FAST"),
+    ("UANRf", "UNIFORM_ALL_NO_REINSERT_FAST"),
 )
-# The MOM comparison uses the same fixed subset of instances as the reference study.
 MOM_INCLUDED_INSTANCES = frozenset(
     {
         "50i2000-603",
@@ -81,17 +80,21 @@ MOM_INCLUDED_INSTANCES = frozenset(
         "200i3000-805",
     }
 )
-SUMMARY_RE = re.compile(r"^\s*(Best|OfficialBest)\s*:\s*(\S+)\s*$")
+FLOAT_PATTERN = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+SEED_RE = re.compile(r"^\s*===\s*Seed\s+\d+\s*===\s*$")
+SIZE_RE = re.compile(rf"\bSize:\s*({FLOAT_PATTERN})")
+INITIAL_RE = re.compile(r"\bInitial\b")
+ITERATION_RE = re.compile(r"\bIteration:\s*(\d+)")
+OFFICIAL_BEST_RE = re.compile(r"^\s*OfficialBest\s*:\s*(\S+)\s*$")
 
 
-# One record represents the result of one method on one benchmark instance.
 @dataclass(frozen=True)
 class SummaryRecord:
     dataset_label: str
     dataset_key: str
     instance_name: str
     method_name: str
-    best: float
+    mean_solution: float
     official_best: float | None
 
     @property
@@ -99,8 +102,13 @@ class SummaryRecord:
         return self.dataset_key, self.instance_name
 
 
+@dataclass(frozen=True)
+class Improvement:
+    solution: float
+    iteration: int
+
+
 def natural_key(text: str) -> list[object]:
-    # Numeric fragments are compared as integers, for example instance2 before instance10.
     return [
         int(part) if part.isdigit() else part.lower()
         for part in re.split(r"(\d+)", text)
@@ -109,34 +117,114 @@ def natural_key(text: str) -> list[object]:
 
 def parse_float(raw_value: str) -> float | None:
     try:
-        return float(raw_value)
+        value = float(raw_value)
     except ValueError:
         return None
+    return value if math.isfinite(value) else None
 
 
-def parse_summary(path: Path) -> tuple[float | None, float | None]:
-    best: float | None = None
+def parse_positive_iteration_limit(raw_value: str) -> int:
+    value = parse_float(raw_value)
+    if value is None or value <= 0 or not value.is_integer():
+        raise argparse.ArgumentTypeError(
+            "iteration limit must be a positive integer, with scientific "
+            f"notation allowed; received {raw_value!r}"
+        )
+    return int(value)
+
+
+def parse_improvement(line: str) -> Improvement | None:
+    size_match = SIZE_RE.search(line)
+    if size_match is None:
+        return None
+    solution = parse_float(size_match.group(1))
+    if solution is None:
+        return None
+
+    iteration_match = ITERATION_RE.search(line)
+    if iteration_match is not None:
+        iteration = int(iteration_match.group(1))
+    elif INITIAL_RE.search(line) is not None:
+        iteration = -1
+    else:
+        return None
+    return Improvement(solution=solution, iteration=iteration)
+
+
+def select_run_solution(
+    improvements: list[Improvement],
+    iteration_limit: int | None,
+) -> float | None:
+    if not improvements:
+        return None
+    if iteration_limit is None:
+        return improvements[-1].solution
+
+    selected = improvements[0]
+    for improvement in improvements[1:]:
+        iteration_gap = improvement.iteration - selected.iteration
+        if iteration_gap < 0:
+            return None
+        if iteration_gap > iteration_limit:
+            break
+        selected = improvement
+    return selected.solution
+
+
+def parse_result(
+    path: Path,
+    iteration_limit: int | None,
+) -> tuple[float | None, float | None]:
+    run_results: list[float | None] = []
+    current_improvements: list[Improvement] = []
+    current_last_solution: float | None = None
+    reading_selected_run = False
     official_best: float | None = None
+
+    def finish_run() -> None:
+        if iteration_limit is None:
+            run_results.append(current_last_solution)
+        else:
+            run_results.append(
+                select_run_solution(current_improvements, iteration_limit)
+            )
 
     with path.open("r", encoding="utf-8", errors="replace") as handle:
         for line in handle:
-            # Other summary fields are irrelevant for the error calculation.
-            match = SUMMARY_RE.match(line)
-            if match is None:
+            if SEED_RE.match(line) is not None:
+                if reading_selected_run:
+                    finish_run()
+                reading_selected_run = len(run_results) < RUNS_TO_AVERAGE
+                current_improvements = []
+                current_last_solution = None
                 continue
 
-            label, raw_value = match.groups()
-            value = parse_float(raw_value)
-            if label == "Best":
-                best = value
-            elif value is not None:
-                official_best = value
+            if reading_selected_run:
+                improvement = parse_improvement(line)
+                if improvement is not None:
+                    current_last_solution = improvement.solution
+                    current_improvements.append(improvement)
 
-    return best, official_best
+            official_best_match = OFFICIAL_BEST_RE.match(line)
+            if official_best_match is not None:
+                official_best = parse_float(official_best_match.group(1))
+
+    if reading_selected_run:
+        finish_run()
+
+    if (
+        len(run_results) != RUNS_TO_AVERAGE
+        or any(value is None or value <= 0 for value in run_results)
+    ):
+        return None, official_best
+
+    mean_solution = statistics.fmean(
+        value for value in run_results if value is not None
+    )
+    return mean_solution, official_best
 
 
 def resolve_dataset_dir(data_root: Path, candidates: tuple[str, ...]) -> Path | None:
-    # Candidate names support both the current and legacy dataset layouts.
     for dirname in candidates:
         candidate = data_root / dirname
         if candidate.is_dir():
@@ -147,11 +235,11 @@ def resolve_dataset_dir(data_root: Path, candidates: tuple[str, ...]) -> Path | 
 def collect_records(
     data_root: Path,
     results_dir_name: str,
+    method_limits: dict[str, int | None],
 ) -> tuple[list[SummaryRecord], list[tuple[Path, str]]]:
     records: list[SummaryRecord] = []
     skipped: list[tuple[Path, str]] = []
 
-    # Keep missing directories and invalid files non-fatal so other datasets remain usable.
     for dataset_label, dataset_key, candidates in DATASETS:
         dataset_dir = resolve_dataset_dir(data_root, candidates)
         if dataset_dir is None:
@@ -173,16 +261,23 @@ def collect_records(
                 key=lambda path: natural_key(path.name),
             )
             for result_file in result_files:
-                # Exclude MOM instances that are not part of the selected comparison set.
                 if (
                     dataset_key == "mom"
                     and result_file.stem not in MOM_INCLUDED_INSTANCES
                 ):
                     continue
 
-                best, official_best = parse_summary(result_file)
-                if best is None or best <= 0:
-                    skipped.append((result_file, "missing positive Best value"))
+                mean_solution, official_best = parse_result(
+                    result_file,
+                    method_limits.get(method_dir.name),
+                )
+                if mean_solution is None:
+                    skipped.append(
+                        (
+                            result_file,
+                            f"missing {RUNS_TO_AVERAGE} complete positive run results",
+                        )
+                    )
                     continue
 
                 records.append(
@@ -191,7 +286,7 @@ def collect_records(
                         dataset_key=dataset_key,
                         instance_name=result_file.stem,
                         method_name=method_dir.name,
-                        best=best,
+                        mean_solution=mean_solution,
                         official_best=official_best,
                     )
                 )
@@ -205,7 +300,6 @@ def official_baselines(records: list[SummaryRecord]) -> dict[tuple[str, str], fl
         if record.official_best is None or record.official_best <= 0:
             continue
         key = record.instance_key
-        # Repeated summaries should agree; taking the minimum is robust to stale values.
         baselines[key] = min(
             record.official_best,
             baselines.get(key, record.official_best),
@@ -228,8 +322,7 @@ def average_errors(
         if baseline is None or baseline <= 0:
             continue
 
-        # Express the relative excess over the official best value as a percentage.
-        error = 100.0 * ((record.best - baseline) / baseline)
+        error = 100.0 * ((record.mean_solution - baseline) / baseline)
         values[(record.dataset_label, record.method_name)].append(error)
 
     averages = {
@@ -247,26 +340,53 @@ def format_error(value: float | None) -> str:
     return f"{value:.4f}"
 
 
-def caption() -> str:
+def format_limit(value: int) -> str:
+    return str(value)
+
+
+def limit_description(method_limits: dict[str, int | None]) -> str:
+    limits = [method_limits[method_name] for _header, method_name in COMPUTED_METHODS]
+    if all(limit is None for limit in limits):
+        return "No early-stopping limit is applied."
+    if len(set(limits)) == 1:
+        return (
+            "For all three methods, a run is stopped after "
+            f"{format_limit(limits[0])} consecutive iterations without an "
+            "improvement."
+        )
+    assignments = ", ".join(
+        f"{header}: {format_limit(method_limits[method_name])}"
+        for header, method_name in COMPUTED_METHODS
+    )
+    return (
+        "The method-specific limits on consecutive iterations without an "
+        f"improvement are {assignments}."
+    )
+
+
+def caption(method_limits: dict[str, int | None]) -> str:
     return (
         "Average percentage error from the best solution for each benchmark "
-        "library. For USWR, UAWR, and UANR, the error is computed as "
-        "$100((x-x^*)/x^*)$, where $x$ is the best solution found by the "
-        "method and $x^*$ is the official best-known solution."
+        "library. For USWRf, UAWRf, and UANRf, the error is computed as "
+        "$100((x-x^*)/x^*)$, where $x$ is the mean solution from the first "
+        f"{RUNS_TO_AVERAGE} runs and $x^*$ is the official best-known solution. "
+        f"{limit_description(method_limits)}"
     )
 
 
 def render_tex(
     averages: dict[tuple[str, str], float],
     counts: dict[tuple[str, str], int],
+    method_limits: dict[str, int | None],
 ) -> str:
-    # Reference values are fixed, while the final three columns come from result files.
     headers = ("Dataset", *REFERENCE_HEADERS, *(header for header, _ in COMPUTED_METHODS))
     column_format = "l" + "r" * (len(headers) - 1)
     lines = [
-        "% Generated by scripts/generate_average_error_table.py.",
-        "% Error is 100*((found_solution - best_solution)/best_solution).",
-        "% USWR = uniform single with reinsertions; UAWR = uniform all with reinsertions; UANR = uniform all no reinsertions.",
+        "% Generated by scripts/generate_average_error_table_with_limits.py.",
+        f"% Computed columns use the mean solution from the first {RUNS_TO_AVERAGE} runs.",
+        "% Error is 100*((mean_solution - best_solution)/best_solution).",
+        "% USWRf = fast uniform single with reinsertions; UAWRf = fast uniform all with reinsertions; UANRf = fast uniform all no reinsertions.",
+        f"% {limit_description(method_limits)}",
         "\\begin{table}[htbp]",
         "\\centering",
         "\\small",
@@ -286,14 +406,13 @@ def render_tex(
         [
             "\\hline",
             "\\end{tabular}",
-            f"\\caption{{{caption()}}}",
+            f"\\caption{{{caption(method_limits)}}}",
             "\\label{tab:average-error-comparison}",
             "\\end{table}",
             "",
             "% Number of instances used for computed columns:",
         ]
     )
-    # Store sample sizes as TeX comments without adding columns to the published table.
     for dataset_label, _dataset_key, _candidates in DATASETS:
         count_parts = [
             f"{header}: {counts.get((dataset_label, method_name), 0)}"
@@ -304,14 +423,39 @@ def render_tex(
     return "\n".join(lines)
 
 
+def resolve_method_limits(
+    positional_limits: list[int],
+) -> dict[str, int | None]:
+    method_names = [method_name for _header, method_name in COMPUTED_METHODS]
+    if not positional_limits:
+        return dict.fromkeys(method_names)
+    if len(positional_limits) == 1:
+        return dict.fromkeys(method_names, positional_limits[0])
+    if len(positional_limits) == len(method_names):
+        return dict(zip(method_names, positional_limits, strict=True))
+    raise ValueError("expected zero, one, or three iteration limits")
+
+
 def parse_args() -> argparse.Namespace:
-    # Defaults are relative to the repository rather than the caller's working directory.
     script_dir = Path(__file__).resolve().parent
     default_data_root = script_dir.parent / "data"
     default_output = script_dir / "generated" / OUTPUT_FILENAME
 
     parser = argparse.ArgumentParser(
-        description="Generate a LaTeX table of average percentage errors."
+        description=(
+            "Generate a LaTeX table of average percentage errors using the "
+            f"first {RUNS_TO_AVERAGE} runs and optional early-stopping limits."
+        )
+    )
+    parser.add_argument(
+        "limits",
+        nargs="*",
+        type=parse_positive_iteration_limit,
+        metavar="Q",
+        help=(
+            "zero limits disable early stopping; one limit applies to all methods; "
+            "three iteration limits apply to USWRf, UAWRf, and UANRf, in that order"
+        ),
     )
     parser.add_argument(
         "--data-root",
@@ -336,7 +480,10 @@ def parse_args() -> argparse.Namespace:
         default=20,
         help="Maximum number of skipped files to print.",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if len(args.limits) not in (0, 1, len(COMPUTED_METHODS)):
+        parser.error("expected zero, one, or three iteration limits")
+    return args
 
 
 def main() -> None:
@@ -345,20 +492,28 @@ def main() -> None:
     if not data_root.is_dir():
         raise SystemExit(f"Data root not found: {data_root}")
 
-    # Parse all available summaries before deriving shared official baselines.
+    method_limits = resolve_method_limits(args.limits)
     records, skipped = collect_records(
         data_root,
         args.results_dir_name,
+        method_limits,
     )
     if not records:
         raise SystemExit("No result summaries could be parsed.")
 
     averages, counts = average_errors(records)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(render_tex(averages, counts), encoding="utf-8")
+    args.output.write_text(
+        render_tex(averages, counts, method_limits),
+        encoding="utf-8",
+    )
 
-    # Report skipped inputs separately because they may indicate incomplete experiments.
-    print(f"Parsed result summaries: {len(records)}")
+    print(f"Parsed result files: {len(records)}")
+    print(f"Solution mode: mean of first {RUNS_TO_AVERAGE} runs")
+    for header, method_name in COMPUTED_METHODS:
+        limit = method_limits[method_name]
+        limit_text = "unrestricted" if limit is None else format_limit(limit)
+        print(f"{header} non-improving-iteration limit: {limit_text}")
     print("Baseline mode: official")
     print(f"Wrote: {args.output.resolve()}")
     if skipped:

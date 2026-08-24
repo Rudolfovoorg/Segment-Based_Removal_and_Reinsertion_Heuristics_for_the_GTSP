@@ -11,7 +11,6 @@
 
 namespace {
 
-// Compute the legacy iteration budget k^4 / n, with at least one iteration.
 [[maybe_unused]] unsigned long long large_lib_max_iter(int k, int n) {
     if (n <= 0) {
         throw std::runtime_error(
@@ -26,7 +25,6 @@ namespace {
 }
 
 std::string trim(std::string value) {
-    // Normalize CSV fields before comparing names or parsing values.
     const std::size_t first = value.find_first_not_of(" \t\r\n");
     if (first == std::string::npos) {
         return {};
@@ -38,7 +36,6 @@ std::string trim(std::string value) {
 bool read_large_lib_official_best(const std::filesystem::path& instance_path,
                                   long long& official_best,
                                   std::string& error) {
-    // Large-library best-known values are stored in one shared CSV file.
     const std::filesystem::path best_solutions_path =
         std::filesystem::path("data/large_lib") / "best_solutions.txt";
 
@@ -53,7 +50,6 @@ bool read_large_lib_official_best(const std::filesystem::path& instance_path,
     std::string line;
     bool skipped_header = false;
     while (std::getline(in, line)) {
-        // The first row contains column names rather than instance data.
         if (!skipped_header) {
             skipped_header = true;
             continue;
@@ -71,7 +67,6 @@ bool read_large_lib_official_best(const std::filesystem::path& instance_path,
             continue;
         }
 
-        // Require the complete value field to contain one valid integer.
         try {
             std::size_t pos = 0;
             const std::string clean_best = trim(best_value);
@@ -102,9 +97,8 @@ ExperimentConfig make_large_lib_config() {
     config.instance_processing_order =
         InstanceProcessingOrder::DescendingByClusters;
     config.max_seconds = 0.0;
-    // Limit work by vertex insertions instead of iterations or wall-clock time.
-    config.max_iter = {};
     //config.max_iter = large_lib_max_iter;
+    config.max_iter = {};
     config.insert_vertex_limit = [](int k, int n, int s) {
         if (n <= 0 || s <= 0 || k <= 0) {
             throw std::runtime_error(
@@ -113,15 +107,18 @@ ExperimentConfig make_large_lib_config() {
         const long double clusters = static_cast<long double>(k);
         const long double vertices = static_cast<long double>(n);
         const long double max_cluster_size = static_cast<long double>(s);
-        // Large instances use the earlier n s k^2 insertion-budget snapshot.
         const long double limit =
             vertices * max_cluster_size * std::pow(clusters, 2L);
         return static_cast<unsigned long long>(limit);
     };
     config.runs_per_variant = 30;
-    // Run only the three uniform variants selected for the large-library analysis.
     config.variants = {
+        //WEIGHTED_SINGLE_REINSERT,
+        //WEIGHTED_SINGLE_NO_REINSERT,
+        //WEIGHTED_ALL_REINSERT,
+        //WEIGHTED_ALL_NO_REINSERT,
         UNIFORM_SINGLE_REINSERT,
+        //UNIFORM_SINGLE_NO_REINSERT,
         UNIFORM_ALL_REINSERT,
         UNIFORM_ALL_NO_REINSERT
     };

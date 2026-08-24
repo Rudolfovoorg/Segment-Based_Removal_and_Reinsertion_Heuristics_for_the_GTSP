@@ -16,7 +16,6 @@
 
 namespace {
 
-// Keep floating coordinates for most metrics and scaled integers for exact EUC_2D.
 struct Coordinate {
     long double x = 0.0L;
     long double y = 0.0L;
@@ -25,7 +24,6 @@ struct Coordinate {
     long long scale = 1;
 };
 
-// Represent a parsed decimal as a reduced rational number.
 struct ExactDecimal {
     long long numerator = 0;
     long long denominator = 1;
@@ -50,7 +48,6 @@ std::string to_upper(std::string value) {
 }
 
 std::string normalize_token(std::string value) {
-    // TSPLIB keywords are case-insensitive and may end with a colon.
     value = to_upper(trim(value));
     while (!value.empty() && value.back() == ':') {
         value.pop_back();
@@ -59,7 +56,6 @@ std::string normalize_token(std::string value) {
 }
 
 bool parse_int_value(const std::string& raw, int& value) {
-    // Accept an integer only when no non-whitespace suffix remains.
     try {
         std::size_t pos = 0;
         const int parsed = std::stoi(raw, &pos);
@@ -73,7 +69,6 @@ bool parse_int_value(const std::string& raw, int& value) {
 }
 
 bool checked_pow10(int exponent, long long& value) {
-    // Build decimal scales without allowing signed 64-bit overflow.
     if (exponent < 0) {
         return false;
     }
@@ -100,7 +95,6 @@ bool checked_long_long(wide_int value, long long& out) {
 bool parse_exact_decimal(const std::string& raw,
                          ExactDecimal& exact,
                          std::string& error) {
-    // Parse decimal and scientific notation without introducing binary rounding.
     std::string value = trim(raw);
     if (value.empty()) {
         error = "Empty coordinate value";
@@ -120,7 +114,6 @@ bool parse_exact_decimal(const std::string& raw,
     const std::size_t exp_pos = value.find_first_of("eE");
     std::string mantissa = value.substr(0, exp_pos);
     int exponent = 0;
-    // Separate the base-10 exponent before processing the mantissa digits.
     if (exp_pos != std::string::npos) {
         const std::string exponent_raw = value.substr(exp_pos + 1);
         if (exponent_raw.empty()) {
@@ -142,7 +135,6 @@ bool parse_exact_decimal(const std::string& raw,
 
     const std::size_t decimal_pos = mantissa.find('.');
     int fractional_digits = 0;
-    // Removing the decimal point leaves an integer numerator and decimal scale.
     if (decimal_pos != std::string::npos) {
         fractional_digits =
             static_cast<int>(mantissa.size() - decimal_pos - 1);
@@ -174,7 +166,6 @@ bool parse_exact_decimal(const std::string& raw,
     }
 
     long long denominator = 1;
-    // Apply the exponent by scaling either the numerator or denominator.
     if (exponent >= fractional_digits) {
         long long multiplier = 1;
         if (!checked_pow10(exponent - fractional_digits, multiplier)) {
@@ -203,14 +194,12 @@ bool parse_exact_decimal(const std::string& raw,
     const long long divisor = std::gcd(
         reduced_numerator < 0 ? -reduced_numerator : reduced_numerator,
         denominator);
-    // Reduction keeps the later common coordinate scale as small as possible.
     exact.numerator = reduced_numerator / divisor;
     exact.denominator = denominator / divisor;
     return true;
 }
 
 bool checked_lcm(long long lhs, long long rhs, long long& out) {
-    // Divide before multiplication to reduce overflow risk.
     const long long divisor = std::gcd(lhs, rhs);
     const long long reduced = lhs / divisor;
     if (reduced > std::numeric_limits<long long>::max() / rhs) {
@@ -230,7 +219,6 @@ bool scale_coordinate(ExactDecimal exact,
 }
 
 int exact_euc_2d_distance(const Coordinate& lhs, const Coordinate& rhs) {
-    // Squared scaled coordinates permit exact comparison with half-integer bounds.
     const long long scale = lhs.scale;
     const wide_int dx =
         static_cast<wide_int>(lhs.x_scaled) - rhs.x_scaled;
@@ -245,7 +233,6 @@ int exact_euc_2d_distance(const Coordinate& lhs, const Coordinate& rhs) {
     long long rounded =
         static_cast<long long>(std::floor(floating_distance + 0.5L));
 
-    // Correct any floating estimate error using exact integer boundary tests.
     auto below_lower_boundary = [&](long long value) {
         if (value <= 0) {
             return false;
@@ -273,14 +260,12 @@ int euc_2d_distance(const Coordinate& lhs, const Coordinate& rhs) {
 }
 
 int ceil_2d_distance(const Coordinate& lhs, const Coordinate& rhs) {
-    // CEIL_2D rounds every Euclidean edge length upward.
     const long double dx = lhs.x - rhs.x;
     const long double dy = lhs.y - rhs.y;
     return static_cast<int>(std::ceil(std::sqrt(dx * dx + dy * dy)));
 }
 
 int att_distance(const Coordinate& lhs, const Coordinate& rhs) {
-    // Apply the pseudo-Euclidean distance rule defined by TSPLIB.
     const long double dx = lhs.x - rhs.x;
     const long double dy = lhs.y - rhs.y;
     const long double rij = std::sqrt((dx * dx + dy * dy) / 10.0L);
@@ -291,7 +276,6 @@ int att_distance(const Coordinate& lhs, const Coordinate& rhs) {
 long double geo_to_radians(long double value) {
     constexpr long double pi =
         3.141592653589793238462643383279502884L;
-    // TSPLIB GEO coordinates encode minutes as the fractional decimal part.
     const int degrees = static_cast<int>(value);
     const long double minutes = value - static_cast<long double>(degrees);
     return pi * (static_cast<long double>(degrees) + 5.0L * minutes / 3.0L) /
@@ -299,7 +283,6 @@ long double geo_to_radians(long double value) {
 }
 
 int geo_distance(const Coordinate& lhs, const Coordinate& rhs) {
-    // Compute the TSPLIB spherical distance using its fixed Earth radius.
     constexpr long double earth_radius = 6378.388L;
 
     const long double lat_lhs = geo_to_radians(lhs.x);
@@ -322,7 +305,6 @@ bool read_coordinates(std::istream& in,
                       int n_vertices,
                       std::vector<Coordinate>& coordinates,
                       std::string& error) {
-    // Parse both floating and exact decimal forms for every one-based node id.
     coordinates.assign(n_vertices, {});
     std::vector<ExactDecimal> exact_x(n_vertices);
     std::vector<ExactDecimal> exact_y(n_vertices);
@@ -365,7 +347,6 @@ bool read_coordinates(std::istream& in,
             return false;
         }
 
-        // Exact forms are required to reproduce EUC_2D rounding reliably.
         if (!parse_exact_decimal(raw_x, exact_x[v], error) ||
             !parse_exact_decimal(raw_y, exact_y[v], error)) {
             return false;
@@ -382,7 +363,6 @@ bool read_coordinates(std::istream& in,
         }
     }
 
-    // Find one decimal scale that represents every coordinate as an integer.
     long long common_scale = 1;
     for (int v = 0; v < n_vertices; ++v) {
         if (!checked_lcm(common_scale, exact_x[v].denominator, common_scale) ||
@@ -392,7 +372,6 @@ bool read_coordinates(std::istream& in,
         }
     }
 
-    // Convert each reduced rational coordinate to the common integer scale.
     for (int v = 0; v < n_vertices; ++v) {
         coordinates[v].scale = common_scale;
         if (!scale_coordinate(exact_x[v],
@@ -413,7 +392,6 @@ bool build_coordinate_distance_matrix(const std::vector<Coordinate>& coordinates
                                       const std::string& edge_weight_type,
                                       ExperimentInstanceData& inst,
                                       std::string& error) {
-    // Select the TSPLIB metric declared by EDGE_WEIGHT_TYPE.
     int (*distance_fn)(const Coordinate&, const Coordinate&) = nullptr;
     if (edge_weight_type == "EUC_2D") {
         distance_fn = euc_2d_distance;
@@ -430,7 +408,6 @@ bool build_coordinate_distance_matrix(const std::vector<Coordinate>& coordinates
 
     inst.distances.assign(inst.n_vertices,
                           std::vector<double>(inst.n_vertices, 0.0));
-    // Coordinate metrics are evaluated for every directed matrix position.
     for (int i = 0; i < inst.n_vertices; ++i) {
         for (int j = 0; j < inst.n_vertices; ++j) {
             if (i == j) {
@@ -457,7 +434,6 @@ bool read_explicit_distance_matrix(std::istream& in,
                                    const std::string& edge_weight_format,
                                    ExperimentInstanceData& inst,
                                    std::string& error) {
-    // Expand supported TSPLIB matrix layouts into one dense distance matrix.
     const std::string format = normalize_token(edge_weight_format);
     inst.distances.assign(inst.n_vertices,
                           std::vector<double>(inst.n_vertices, 0.0));
@@ -474,7 +450,6 @@ bool read_explicit_distance_matrix(std::istream& in,
     }
 
     if (format == "UPPER_ROW") {
-        // Triangular formats describe symmetric matrices and omit mirrored entries.
         for (int i = 0; i < inst.n_vertices - 1; ++i) {
             for (int j = i + 1; j < inst.n_vertices; ++j) {
                 double value = 0.0;
@@ -503,7 +478,6 @@ bool read_explicit_distance_matrix(std::istream& in,
     }
 
     if (format == "UPPER_DIAG_ROW") {
-        // Diagonal triangular formats explicitly include self-edge entries.
         for (int i = 0; i < inst.n_vertices; ++i) {
             for (int j = i; j < inst.n_vertices; ++j) {
                 double value = 0.0;
@@ -536,7 +510,6 @@ bool read_explicit_distance_matrix(std::istream& in,
 }
 
 bool skip_to_set_section(std::istream& in, std::string& error) {
-    // Distance parsing leaves the stream before the later GTSP membership section.
     std::string token;
     while (in >> token) {
         if (normalize_token(token) == "GTSP_SET_SECTION") {
@@ -551,7 +524,6 @@ bool skip_to_set_section(std::istream& in, std::string& error) {
 bool read_set_section(std::istream& in,
                       ExperimentInstanceData& inst,
                       std::string& error) {
-    // Build inverse set mappings while validating complete, disjoint membership.
     inst.vertex_to_set_map.assign(inst.n_vertices, -1);
     inst.set_to_vertices_map.assign(inst.n_sets, dbs_t(inst.n_vertices));
     std::vector<bool> seen_set(inst.n_sets, false);
@@ -564,7 +536,6 @@ bool read_set_section(std::istream& in,
         }
 
         const int set_idx = raw_set_idx - 1;
-        // Set and node identifiers in TSPLIB files are one-based.
         if (set_idx < 0 || set_idx >= inst.n_sets) {
             error = "GTSP set id out of range";
             return false;
@@ -583,7 +554,6 @@ bool read_set_section(std::istream& in,
                 return false;
             }
             if (node == -1) {
-                // Each set's node list is terminated by the -1 sentinel.
                 break;
             }
 
@@ -608,7 +578,6 @@ bool read_set_section(std::istream& in,
         }
     }
 
-    // Every declared set and every vertex must occur exactly once.
     for (bool seen : seen_set) {
         if (!seen) {
             error = "Missing GTSP set";
@@ -630,7 +599,6 @@ bool read_set_section(std::istream& in,
 bool read_tsplib_gtsp_instance(const std::filesystem::path& path,
                                ExperimentInstanceData& inst,
                                std::string& error) {
-    // Parse header fields until the first section containing distance data.
     std::ifstream in(path);
     if (!in) {
         error = "Failed to open instance file: " + path.string();
@@ -648,7 +616,6 @@ bool read_tsplib_gtsp_instance(const std::filesystem::path& path,
         }
 
         const std::string normalized = normalize_token(clean);
-        // The first data section determines coordinate or explicit-matrix parsing.
         if (normalized == "NODE_COORD_SECTION" ||
             normalized == "EDGE_WEIGHT_SECTION") {
             first_section = normalized;
@@ -696,7 +663,6 @@ bool read_tsplib_gtsp_instance(const std::filesystem::path& path,
         return false;
     }
 
-    // Coordinate instances derive distances; explicit instances read stored weights.
     if (first_section == "NODE_COORD_SECTION") {
         std::vector<Coordinate> coordinates;
         if (!read_coordinates(in, inst.n_vertices, coordinates, error)) {
@@ -726,14 +692,12 @@ bool read_tsplib_gtsp_instance(const std::filesystem::path& path,
         return false;
     }
 
-    // Set membership is parsed only after the distance representation is complete.
     return read_set_section(in, inst, error);
 }
 
 bool read_tsplib_gtsp_cluster_count(const std::filesystem::path& path,
                                     int& cluster_count,
                                     std::string& error) {
-    // Read GTSP_SETS without loading coordinates, distances, or memberships.
     std::ifstream in(path);
     if (!in) {
         error = "Failed to open instance file: " + path.string();
@@ -749,7 +713,6 @@ bool read_tsplib_gtsp_cluster_count(const std::filesystem::path& path,
         }
 
         const std::string normalized = normalize_token(clean);
-        // GTSP_SETS belongs to the header, so later data sections need not be scanned.
         if (normalized == "NODE_COORD_SECTION" ||
             normalized == "EDGE_WEIGHT_SECTION" ||
             normalized == "GTSP_SET_SECTION") {
@@ -784,7 +747,6 @@ bool read_glkh_tour_filename_best(const std::filesystem::path& tours_dir,
                                   const std::filesystem::path& instance_path,
                                   long long& official_best,
                                   std::string& error) {
-    // GLKH tour filenames follow <instance>.<objective>.tour.
     const std::string prefix = instance_path.stem().string() + ".";
     const std::string suffix = ".tour";
 
@@ -795,7 +757,6 @@ bool read_glkh_tour_filename_best(const std::filesystem::path& tours_dir,
 
     bool found = false;
     long long best = std::numeric_limits<long long>::max();
-    // Multiple tours may exist; retain the smallest numeric objective suffix.
     for (const auto& entry : std::filesystem::directory_iterator(tours_dir)) {
         if (!entry.is_regular_file()) {
             continue;
