@@ -9,15 +9,12 @@
 #include <utility>
 #include <vector>
 
-// Dynamic bitsets represent vertex and set subsets efficiently.
 using dbs_t = boost::dynamic_bitset<>;
 
-// Compile-time switches control expensive checks and detailed progress output.
 constexpr bool DEBUG_CHECKING = false;
 constexpr bool PRINT_VERTICES_IN_OUTPUT = false;
 constexpr bool RUN_TESTS = false;
 
-// Variants combine weighted/uniform selection, single/all scope, and reinsertion.
 enum Variant {
 	WEIGHTED_SINGLE_REINSERT,
 	WEIGHTED_SINGLE_NO_REINSERT,
@@ -26,16 +23,17 @@ enum Variant {
 	UNIFORM_SINGLE_REINSERT,
 	UNIFORM_SINGLE_NO_REINSERT,
 	UNIFORM_ALL_REINSERT,
-	UNIFORM_ALL_NO_REINSERT
+	UNIFORM_ALL_NO_REINSERT,
+	UNIFORM_SINGLE_REINSERT_FAST,
+	UNIFORM_ALL_REINSERT_FAST,
+	UNIFORM_ALL_NO_REINSERT_FAST
 };
 
-// Select whether a distribution includes only active or all vertices.
 enum DistributionVertices {
     ACTIVE,
     ALL
 };
 
-// Available probability distributions for randomized vertex selection.
 enum Distribution {
     UNIFORM,
     WEIGHTED,
@@ -43,7 +41,6 @@ enum Distribution {
 };
 
 
-// Immutable problem data and parameters shared throughout one heuristic run.
 struct GTSPData {
     GTSPData(const std::vector<std::vector<double>>& distances_,
              const std::vector<dbs_t>& set_to_vertices_map_,
@@ -62,7 +59,7 @@ struct GTSPData {
           seed(seed_),
           output_path(std::move(output_path_)) {}
 
-    // Prevent accidental copies or moves of the large immutable problem representation.
+    // We make object uncopiable after initialization, this prevents accidental large copies
     GTSPData(const GTSPData&) = delete;
     GTSPData& operator=(const GTSPData&) = delete;
     GTSPData(GTSPData&&) = delete;
@@ -79,11 +76,9 @@ struct GTSPData {
     const Variant variant;
     const uint32_t seed;
     const std::filesystem::path output_path;
-    // Mutable counter tracks work without changing the problem definition.
     mutable unsigned long long insert_vertex_count = 0;
 };
 
-// A partial solution stores a cycle over sets and one representative per present set.
 struct Solution {
     Solution()
          : cycle(),
@@ -96,14 +91,22 @@ struct Solution {
            set_repres(n_sets, -1),
            cycle_start(-1),
            distance(-1) {}
-    // cycle[set] contains the previous and next set indices, or {-1, -1} if absent.
+    /*
+    Solution(std::vector<std::pair<int, int>> cycle_,
+             int cycle_start_,
+             std::vector<int> set_repres_,
+             int distance_)
+         : cycle(std::move(cycle_)),
+           set_repres(std::move(set_repres_)),
+           cycle_start(cycle_start_),
+           distance(distance_) {}
+    */
     std::vector<std::pair<int, int>> cycle;
     std::vector<int> set_repres;
     int cycle_start;
     int distance;
 };
 
-// Mutable search state combines remaining vertices, the current solution, and RNG.
 struct State {
 	State(int n_sets,
 		  int n_vertices)
@@ -112,7 +115,7 @@ struct State {
             available_vertices.set();
         }
 
-	// Prevent accidental state copies between mutation-heavy heuristic operations.
+	// We make object uncopiable between function calls, safeguard for potential bugs
 	State(const State&) = delete;
 	State(State&&) = delete;
 
@@ -121,7 +124,6 @@ struct State {
 	std::mt19937 rng;
 };
 
-// Variant-specific routines insert all currently available vertices.
 void insert_available_weighted_single_reinsert(State& st, const GTSPData& data);
 void insert_available_weighted_single_no_reinsert(State& st, const GTSPData& data);
 void insert_available_weighted_all_reinsert(State& st, const GTSPData& data);
@@ -131,8 +133,14 @@ void insert_available_uniform_single_no_reinsert(State& st, const GTSPData& data
 void insert_available_uniform_all_reinsert(State& st, const GTSPData& data);
 void insert_available_uniform_all_no_reinsert(State& st, const GTSPData& data);
 
-// Return the selected vertex cycle and its distance under the configured limits.
 std::pair<std::vector<int>, int> gtsp_heuristic(
+    GTSPData& data,
+    unsigned long long max_iter = std::numeric_limits<unsigned long long>::max(),
+    double max_seconds = std::numeric_limits<double>::max(),
+    unsigned long long insert_vertex_limit =
+        std::numeric_limits<unsigned long long>::max());
+
+std::pair<std::vector<int>, int> gtsp_heuristic_fast(
     GTSPData& data,
     unsigned long long max_iter = std::numeric_limits<unsigned long long>::max(),
     double max_seconds = std::numeric_limits<double>::max(),

@@ -10,10 +10,13 @@ from pathlib import Path
 
 
 FIGURE_FILES = (
-    ("gap_w_time", "gap_w_time.tex"),
-    ("gap_w_cluster_size", "gap_w_cluster_size.tex"),
+    ("gap_w_time", "gap_w_time.tex", None),
+    (
+        "gap_w_cluster_size",
+        "gap_w_cluster_size_combined.tex",
+        "Raw: exact cluster counts",
+    ),
 )
-# Each pair compares the two removal strategies under the same insertion method.
 METHOD_PAIRS = (
     ("single no reinsert", "UNIFORM_SINGLE_NO_REINSERT", "WEIGHTED_SINGLE_NO_REINSERT"),
     ("single reinsert", "UNIFORM_SINGLE_REINSERT", "WEIGHTED_SINGLE_REINSERT"),
@@ -32,8 +35,6 @@ COLOR_SUFFIX_TO_METHOD = {
 }
 TIE_TOLERANCE = 1e-12
 
-# These expressions target the regular structure of the generated PGFPlots files;
-# they are not intended to parse arbitrary TeX.
 AXIS_RE = re.compile(r"\\begin\{axis\}\[(.*?)\](.*?)\\end\{axis\}", re.DOTALL)
 TITLE_RE = re.compile(r"title=\{([^{}]+)\}")
 ADDPLOT_RE = re.compile(
@@ -46,7 +47,6 @@ COORDINATE_RE = re.compile(
 )
 
 
-# Immutable records keep parsed data separate from calculated statistics.
 @dataclass(frozen=True)
 class AxisSeries:
     title: str
@@ -70,7 +70,6 @@ class Comparison:
 
 
 def format_number(value: float) -> str:
-    # Missing statistics are rendered as empty cells in both output formats.
     if not math.isfinite(value):
         return ""
     if float(value).is_integer():
@@ -79,7 +78,6 @@ def format_number(value: float) -> str:
 
 
 def render_markdown_table(headers: list[str], alignments: list[str], rows: list[list[str]]) -> list[str]:
-    # Precompute widths so the Markdown source is readable as plain text.
     widths = [
         max(len(row[index]) for row in [headers, *rows])
         for index in range(len(headers))
@@ -110,7 +108,6 @@ def render_markdown_table(headers: list[str], alignments: list[str], rows: list[
 
 
 def color_to_method(color_name: str) -> str | None:
-    # Generated color names may have a theme-specific prefix, hence suffix matching.
     for suffix, method in COLOR_SUFFIX_TO_METHOD.items():
         if color_name.endswith(suffix):
             return method
@@ -120,15 +117,19 @@ def color_to_method(color_name: str) -> str | None:
 def parse_coordinates(raw_coordinates: str) -> dict[float, float]:
     points: dict[float, float] = {}
     for raw_x, raw_y in COORDINATE_RE.findall(raw_coordinates):
-        # Normalization prevents insignificant floating-point differences from
-        # stopping equivalent x-values from matching across two curves.
         x = round(float(raw_x), 10)
         points[x] = float(raw_y)
     return points
 
 
-def parse_tex_axes(path: Path) -> list[AxisSeries]:
+def parse_tex_axes(path: Path, start_marker: str | None = None) -> list[AxisSeries]:
     content = path.read_text(encoding="utf-8")
+    if start_marker is not None:
+        marker_index = content.find(start_marker)
+        if marker_index < 0:
+            raise ValueError(f"missing raw-data marker {start_marker!r} in {path}")
+        content = content[marker_index + len(start_marker):]
+
     axes: list[AxisSeries] = []
 
     for options, body in AXIS_RE.findall(content):
@@ -140,7 +141,6 @@ def parse_tex_axes(path: Path) -> list[AxisSeries]:
         for color_name, raw_coordinates in ADDPLOT_RE.findall(body):
             method = color_to_method(color_name)
             if method is None:
-                # Ignore auxiliary plots that do not represent a target method.
                 continue
             series[method] = parse_coordinates(raw_coordinates)
 
@@ -156,7 +156,6 @@ def compare_pair(
     uniform_points: dict[float, float],
     weighted_points: dict[float, float],
 ) -> Comparison:
-    # A comparison is valid only where both curves define a value.
     common_x = sorted(uniform_points.keys() & weighted_points.keys())
     return compare_value_pairs(
         figure,
@@ -174,7 +173,6 @@ def compare_value_pairs(
 ) -> Comparison:
     point_count = len(value_pairs)
     if point_count == 0:
-        # Preserve the report row even when no common x-values are available.
         return Comparison(
             figure=figure,
             graph=graph,
@@ -208,7 +206,6 @@ def compare_value_pairs(
             weighted_better += 1
 
     avg_uniform_minus_weighted = uniform_minus_weighted / point_count
-    # Store both difference directions to make each output column explicit.
     return Comparison(
         figure=figure,
         graph=graph,
@@ -225,10 +222,13 @@ def compare_value_pairs(
     )
 
 
-def compare_figure(figure: str, path: Path) -> list[Comparison]:
+def compare_figure(
+    figure: str,
+    path: Path,
+    start_marker: str | None = None,
+) -> list[Comparison]:
     comparisons: list[Comparison] = []
-    for axis in parse_tex_axes(path):
-        # Retain all matched pairs to compute an axis-level pooled comparison.
+    for axis in parse_tex_axes(path, start_marker):
         aggregate_pairs: list[tuple[float, float]] = []
         for insertion_method, uniform_method, weighted_method in METHOD_PAIRS:
             uniform_points = axis.series.get(uniform_method, {})
@@ -257,9 +257,10 @@ def compare_figure(figure: str, path: Path) -> list[Comparison]:
 
 def render_markdown(comparisons: list[Comparison]) -> str:
     lines = [
-        "# Uniform vs weighted gap comparison",
+        "# Uniform vs weighted raw-gap comparison",
         "",
-        "This report is parsed from the generated TeX figures. Lower gap is better. "
+        "This report is parsed from the raw portions of the generated TeX figures. "
+        "Lower gap is better. "
         "Percentages use only x-values present in both compared curves. "
         "Rows labelled `all insertion methods` pool all four fixed insertion methods. "
         "Average differences are in percentage points of gap: "
@@ -267,8 +268,7 @@ def render_markdown(comparisons: list[Comparison]) -> str:
         "",
     ]
 
-    # Keep sections in the same order as the input figure configuration.
-    for figure, _filename in FIGURE_FILES:
+    for figure, _filename, _start_marker in FIGURE_FILES:
         lines.extend([f"## {figure}", ""])
         rows = []
         for comparison in [item for item in comparisons if item.figure == figure]:
@@ -315,7 +315,6 @@ def render_markdown(comparisons: list[Comparison]) -> str:
 
 
 def render_csv(comparisons: list[Comparison]) -> str:
-    # CSV includes raw counts in addition to the percentages shown in Markdown.
     rows = [
         "figure,graph,insertion_method,points,uniform_better_pct,weighted_better_pct,"
         "tie_pct,avg_uniform_minus_weighted,avg_weighted_minus_uniform,"
@@ -344,16 +343,18 @@ def render_csv(comparisons: list[Comparison]) -> str:
 
 
 def parse_args() -> argparse.Namespace:
-    # Resolve the default relative to this script, independent of the working directory.
-    generated_dir = Path(__file__).resolve().parent / "generated"
+    plots_dir = Path(__file__).resolve().parent.parent / "paper" / "plots"
     parser = argparse.ArgumentParser(
-        description="Compare uniform and weighted curves by parsing generated PGFPlots TeX files."
+        description="Compare uniform and weighted curves from the PGFPlots TeX files."
     )
     parser.add_argument(
-        "--generated-dir",
+        "--plots-dir",
         type=Path,
-        default=generated_dir,
-        help="Directory containing gap_w_time.tex and gap_w_cluster_size.tex.",
+        default=plots_dir,
+        help=(
+            "Directory containing gap_w_time.tex and "
+            "gap_w_cluster_size_combined.tex."
+        ),
     )
     parser.add_argument(
         "--format",
@@ -373,13 +374,15 @@ def main() -> None:
     args = parse_args()
     comparisons: list[Comparison] = []
 
-    for figure, filename in FIGURE_FILES:
-        path = args.generated_dir / filename
+    for figure, filename, start_marker in FIGURE_FILES:
+        path = args.plots_dir / filename
         if not path.is_file():
             raise SystemExit(f"Missing generated TeX file: {path}")
-        comparisons.extend(compare_figure(figure, path))
+        try:
+            comparisons.extend(compare_figure(figure, path, start_marker))
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
 
-    # Render only after all figures have been parsed and compared.
     report = render_csv(comparisons) if args.format == "csv" else render_markdown(comparisons)
     if args.output is None:
         print(report)

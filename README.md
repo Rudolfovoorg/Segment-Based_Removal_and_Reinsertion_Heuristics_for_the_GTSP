@@ -50,9 +50,9 @@ For the C++ program:
 For the analysis scripts:
 
 - Python 3; and
-- Matplotlib for `plot_insert_vertex_limit_results.py`.
+- NumPy and SciPy for `generate_optimized_variant_statistics.py`.
 
-Depending on the output, the generated TeX fragments use TikZ/PGFPlots, `graphicx`, `booktabs`, and `adjustbox`. The instance-statistics table also uses the MDPI `\startlandscape` and `\finishlandscape` commands. These files are intended for inclusion in a larger document and are not standalone documents.
+Depending on the output, the generated TeX fragments use TikZ/PGFPlots, `graphicx`, `booktabs`, and `adjustbox`. These files are intended for inclusion in a larger document and are not standalone documents.
 
 ## Setup and build
 
@@ -93,10 +93,10 @@ make clean
 The range-based command-line interface is:
 
 ```text
-./bin/main <gtsp|gtsp-fast|mom|baf|large> [first_instance] [last_instance]
+./bin/main <gtsp|mom|baf|large> [first_instance] [last_instance]
 ```
 
-Instance bounds are one-based and inclusive. Instances are first sorted by descending number of clusters, with natural filename ordering used to break ties. The combined fast comparison has a separate command and does not accept instance bounds:
+Instance bounds are one-based and inclusive. Instances are first sorted by descending number of clusters, with natural filename ordering used to break ties. For `mom`, the bounds apply within the configured 45-instance subset. The combined optimized comparison has a separate command and does not accept instance bounds:
 
 ```text
 ./bin/main sota-fast
@@ -119,10 +119,7 @@ Examples:
 # Run first two large-library instances.
 ./bin/main large 1 2
 
-# Run the first of the eight selected GTSP-LIB instances with the fast variants.
-./bin/main gtsp-fast 1 1
-
-# Run the combined fast comparison on GTSP-LIB, the selected MOM-LIB subset, and BAF-LIB.
+# Run the optimized comparison on GTSP-LIB, the selected MOM-LIB subset, and BAF-LIB.
 ./bin/main sota-fast
 ```
 
@@ -131,13 +128,12 @@ The configured experiment defaults are:
 | Mode | Instance coverage | Runs per variant | Variants | Vertex-insertion limit | Workers |
 | --- | --- | ---: | ---: | --- | ---: |
 | `gtsp` | 88 GTSP-LIB instances | 100 | 8 | `n s k^2.5` | 48 |
-| `mom` | 253 MOM-LIB instances\* | 100 | 8 | `n s k^2.5` | 48 |
+| `mom` | 45 selected MOM-LIB instances | 100 | 8 | `n s k^2.5` | 48 |
 | `baf` | 56 BAF-LIB instances | 100 | 8 | `n s k^2.5` | 48 |
 | `large` | 33 large-library instances | 30 | 3 uniform variants | `n s k^2` | 48 |
-| `gtsp-fast` | 8 selected large GTSP-LIB instances | 10 | 3 fast uniform variants | `n s k^2.5` | 5 |
 | `sota-fast` | 88 GTSP-LIB, 45 selected MOM-LIB, and 56 BAF-LIB instances | 10 | 3 fast uniform variants | `n s k^2.5` | 5 |
 
-\* MOM-LIB contains 253 instance files, but four have no official best-known solution. Analyses that require an official reference therefore use 249 instances. The revised fast comparison uses a fixed 45-instance MOM-LIB subset.
+The MOM-LIB archive contains 253 instance files, but both the `mom` and `sota-fast` configurations use the same fixed 45-instance subset selected for the revised experiments.
 
 Here, `n` is the number of vertices, `k` is the number of sets, and `s` is the maximum set size. The three fast variants are `UNIFORM_SINGLE_REINSERT_FAST`, `UNIFORM_ALL_REINSERT_FAST`, and `UNIFORM_ALL_NO_REINSERT_FAST`. The experiments can require substantial CPU time and storage.
 
@@ -153,53 +149,54 @@ The supplied GTSP-LIB, MOM-LIB, and BAF-LIB archives include the revised ten-run
 
 ## Regenerating the analyses
 
-The extracted archives already contain the experiment results expected by the scripts. The following commands regenerate the publication-oriented TeX outputs:
+The extracted archives already contain the experiment results expected by the scripts. The following commands regenerate the publication-oriented TeX outputs and the uniform-versus-weighted Markdown report:
 
 ```bash
 python3 scripts/generate_gap_w_time.py
-python3 scripts/generate_gap_w_cluster_size.py
-python3 scripts/generate_gap_distribution_w_cluster_size.py
-python3 scripts/generate_large_all.py
-python3 scripts/generate_average_error_table_with_limits.py 5000
-python3 scripts/generate_average_error_boxplots.py --iteration-limit 5000
-python3 scripts/generate_efficiency_comparison_table.py 5000
-python3 scripts/generate_instance_statistics_table.py
+python3 scripts/generate_gap_w_cluster_size_combined.py \
+  --output scripts/generated/gap_w_cluster_size_combined.tex
+python3 scripts/generate_gap_distribution_w_cluster_size_combined.py \
+  --output scripts/generated/gap_distribution_w_cluster_size_combined.tex
+python3 scripts/generate_large_all_combined.py \
+  --output scripts/generated/large_all_combined.tex
+python3 scripts/generate_average_error_table_with_limits.py 5
+python3 scripts/generate_average_error_boxplots.py --time-limit 5
+python3 scripts/generate_efficiency_comparison_table.py
+python3 scripts/generate_optimized_variant_statistics.py \
+  --output-directory scripts/generated
+python3 scripts/generate_stopping_time_error_runtime_plot.py \
+  --output scripts/generated/stopping_time_error_runtime.tex
 python3 scripts/generate_vertex_insertion_timing_table.py
 python3 scripts/analyze_uniform_weighted_gap.py \
+  --plots-dir scripts/generated \
   --output scripts/generated/uniform_weighted_gap_comparison.md
 ```
 
-The value `5000` applies a retrospective stopping rule to the stored fast-result traces: a run is evaluated after 5,000 consecutive top-level iterations without an improvement. The table generators also accept no limit or separate limits for the three fast methods; use `--help` for the exact interface.
+The average-error table, box plots, and optimized-variant statistics shown above apply a retrospective stopping rule to the stored optimized-result traces: a run is evaluated after five consecutive seconds without an improvement. The efficiency command shown above is unrestricted; its generator also accepts one common limit, separate limits for the three optimized methods, or `--standard-comparisons` to produce the standard 0.5-second and 5-second comparisons.
 
-The reference-method values in the average-error and efficiency comparisons are embedded in the corresponding generators. The published box-plot statistics are approximate values digitized from the source figures, while the efficiency table applies the configured processor-time multiplier of `1.474` to the proposed-method runtimes.
+The reference-method values in the average-error and efficiency comparisons are embedded in the corresponding generators. The published box-plot statistics are approximate values digitized from the source figures, while the efficiency and stopping-time analyses apply the configured processor-time multiplier of `1.474` to the proposed-method runtimes.
 
-The additional Matplotlib analysis can display the standard experiment results interactively or save three PNG figures:
-
-```bash
-python3 scripts/plot_insert_vertex_limit_results.py gtsp mom baf \
-  --save-dir scripts/generated --no-show
-```
-
-Default outputs are written to `scripts/generated/`:
+The commands above write the following outputs to `scripts/generated/`:
 
 | Output | Description |
 | --- | --- |
 | `gap_w_time.tex` | Dataset-balanced mean median gap by vertex-insertion budget |
-| `gap_w_cluster_size.tex` | Smoothed gap by number of clusters at the `n s k^2.5` budget |
-| `gap_distribution_w_cluster_size.tex` | Smoothed quartile bands and boxplot whiskers by number of clusters |
-| `large_all.tex` | Combined runtime, cluster-count, and distribution plots for the large library |
-| `average_error_table_with_limits.tex` | Average percentage-error comparison between reference methods and the three fast variants under optional stopping limits |
-| `average_error_boxplots.tex` | Per-instance error distributions for the reference methods and the three fast variants |
+| `gap_w_cluster_size_combined.tex` | Smoothed and raw mean median gap by number of clusters at the `n s k^2.5` budget |
+| `gap_distribution_w_cluster_size_combined.tex` | Smoothed and raw run-gap distributions by number of clusters |
+| `large_all_combined.tex` | Smoothed and raw runtime, cluster-count, and distribution plots for the large library |
+| `average_error_table_with_limits.tex` | Average percentage-error comparison between reference methods and the three optimized variants under optional stopping limits |
+| `average_error_boxplots.tex` | Per-instance error distributions for the reference methods and the three optimized variants |
 | `efficiency_comparison_table.tex` | Accuracy and processor-normalized runtime comparison on eight large GTSP-LIB instances |
-| `instance_statistics_table.tex` | Per-instance mean, median, best, worst, dispersion, and success rate for a selected uniform method |
+| `optimized_variant_instance_statistics.tex` | Per-instance statistics for each optimized variant |
+| `optimized_variant_aggregate_statistics.tex` | Library-level gaps, bootstrap confidence intervals, and success rates for the optimized variants |
+| `optimized_variant_paired_comparisons.tex` | Paired optimized-variant comparisons with bootstrap intervals and Wilcoxon tests |
+| `stopping_time_error_runtime.tex` | Dataset-balanced error and processor-normalized runtime by non-improving-time limit |
 | `vertex_insertion_timing_table.tex` | Mean time per vertex insertion and relative speed for the eight original variants |
 | `uniform_weighted_gap_comparison.md` | Pointwise uniform-versus-weighted comparison parsed from generated TeX curves |
 
-When `--save-dir` is supplied, `plot_insert_vertex_limit_results.py` writes `insert_vertex_budget_gap.png`, `insert_vertex_cluster_gap.png`, and `insert_vertex_method_distributions.png`.
+The publication-oriented generators compute gaps relative to official best-known solutions. Multi-library plots first compute library-level statistics and then give GTSP-LIB, MOM-LIB, and BAF-LIB equal weight. The optimized analyses use all 88 GTSP-LIB instances, all 56 BAF-LIB instances, and the selected 45 MOM-LIB instances. Lower gap values are better.
 
-The publication-oriented generators compute gaps relative to official best-known solutions. Multi-library plots first compute library-level statistics and then give GTSP-LIB, MOM-LIB, and BAF-LIB equal weight. Lower gap values are better.
-
-All generator scripts accept `--help`. Where applicable, their `--data-root`, `--output`, `--results-dir-name`, `--method`, and stopping-limit options can be used with a different data layout or analysis configuration.
+All generator scripts accept `--help`. Where applicable, their data-root, output-path, results-directory, run-count, and stopping-limit options can be used with a different data layout or analysis configuration.
 
 ## Supported input formats
 

@@ -39,6 +39,53 @@ ExperimentConfig make_mom_lib_config() {
     config.data_dir = data_dir;
     config.instances_dir = data_dir / "INSTANCES";
     config.instance_extension = ".gtsp";
+    config.instance_stems = {
+        "50i2000-603",
+        "50i2500-707",
+        "50i3000-802",
+        "50kroA100",
+        "50kroB100",
+        "50lin105",
+        "50lin318",
+        "50nrw1379",
+        "50pcb1173",
+        "50pcb442",
+        "50pr1002",
+        "50pr439",
+        "50rat783",
+        "50rat99",
+        "50vm1084",
+        "72vm1084-8x9",
+        "75lin105",
+        "81vm1084-9x9",
+        "100i1000-410",
+        "100i1500-506",
+        "100i2000-604",
+        "100i2500-708",
+        "100i3000-803",
+        "100nrw1379",
+        "100pcb1173",
+        "100pr1002",
+        "100prb1173-10x10",
+        "100rat783",
+        "100rat783-10x10",
+        "100vm1084",
+        "144pcb1173-12x12",
+        "144rat783-12x12",
+        "150i1000-411",
+        "150i1500-507",
+        "150i2000-605",
+        "150i2500-709",
+        "150i3000-804",
+        "150nrw1379",
+        "150pcb1173",
+        "150pr1002",
+        "150rat783",
+        "150vm1084",
+        "200i2000-606",
+        "200i2500-710",
+        "200i3000-805"
+    };
     config.instance_processing_order =
         InstanceProcessingOrder::DescendingByClusters;
     config.max_seconds = 0.0;

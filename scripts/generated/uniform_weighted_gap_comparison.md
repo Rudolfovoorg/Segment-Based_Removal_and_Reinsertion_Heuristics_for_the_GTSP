@@ -1,54 +1,54 @@
-# Uniform vs weighted gap comparison
+# Uniform vs weighted raw-gap comparison
 
-This report is parsed from the generated TeX figures. Lower gap is better. Percentages use only x-values present in both compared curves. Rows labelled `all insertion methods` pool all four fixed insertion methods. Average differences are in percentage points of gap: `U-W = mean(u_i - w_i)` and `W-U = mean(w_i - u_i)`.
+This report is parsed from the raw portions of the generated TeX figures. Lower gap is better. Percentages use only x-values present in both compared curves. Rows labelled `all insertion methods` pool all four fixed insertion methods. Average differences are in percentage points of gap: `U-W = mean(u_i - w_i)` and `W-U = mean(w_i - u_i)`.
 
 ## gap_w_time
 
 | graph            | insertion method      | points | uniform better | weighted better | ties | avg U-W | avg W-U |
 | ---------------- | --------------------- | -----: | -------------: | --------------: | ---: | ------: | ------: |
-| GTSP             | single no reinsert    |     51 |        90.196% |          9.804% |   0% |  -0.070 |   0.070 |
-| GTSP             | single reinsert       |     41 |        90.244% |          9.756% |   0% |  -0.021 |   0.021 |
-| GTSP             | all reinsert          |     31 |        77.419% |         22.581% |   0% |  -0.061 |   0.061 |
-| GTSP             | all no reinsert       |     41 |           100% |              0% |   0% |  -0.555 |   0.555 |
-| GTSP             | all insertion methods |    164 |        90.244% |          9.756% |   0% |  -0.177 |   0.177 |
-| MOM              | single no reinsert    |     51 |        66.667% |         33.333% |   0% |  -0.013 |   0.013 |
-| MOM              | single reinsert       |     41 |         4.878% |         95.122% |   0% |   0.121 |  -0.121 |
-| MOM              | all reinsert          |     31 |           100% |              0% |   0% |  -0.115 |   0.115 |
-| MOM              | all no reinsert       |     41 |           100% |              0% |   0% |  -0.187 |   0.187 |
-| MOM              | all insertion methods |    164 |        65.854% |         34.146% |   0% |  -0.042 |   0.042 |
-| BAF              | single no reinsert    |     51 |        19.608% |         80.392% |   0% |   0.279 |  -0.279 |
-| BAF              | single reinsert       |     41 |             0% |            100% |   0% |   1.036 |  -1.036 |
-| BAF              | all reinsert          |     31 |        64.516% |         35.484% |   0% |  -0.148 |   0.148 |
-| BAF              | all no reinsert       |     41 |        53.659% |         46.341% |   0% |   0.049 |  -0.049 |
-| BAF              | all insertion methods |    164 |        31.707% |         68.293% |   0% |   0.330 |  -0.330 |
-| GTSP + MOM + BAF | single no reinsert    |     51 |        41.176% |         58.824% |   0% |   0.041 |  -0.041 |
-| GTSP + MOM + BAF | single reinsert       |     41 |             0% |            100% |   0% |   0.382 |  -0.382 |
-| GTSP + MOM + BAF | all reinsert          |     31 |        87.097% |         12.903% |   0% |  -0.125 |   0.125 |
-| GTSP + MOM + BAF | all no reinsert       |     41 |           100% |              0% |   0% |  -0.268 |   0.268 |
-| GTSP + MOM + BAF | all insertion methods |    164 |        54.268% |         45.732% |   0% |   0.018 |  -0.018 |
+| GTSP             | single no reinsert    |     51 |        84.314% |         15.686% |   0% |  -0.011 |   0.011 |
+| GTSP             | single reinsert       |     41 |        80.488% |         19.512% |   0% |   0.009 |  -0.009 |
+| GTSP             | all reinsert          |     31 |        77.419% |         22.581% |   0% |   0.099 |  -0.099 |
+| GTSP             | all no reinsert       |     41 |           100% |              0% |   0% |  -0.371 |   0.371 |
+| GTSP             | all insertion methods |    164 |        85.976% |         14.024% |   0% |  -0.075 |   0.075 |
+| MOM              | single no reinsert    |     51 |        62.745% |         37.255% |   0% |  -0.027 |   0.027 |
+| MOM              | single reinsert       |     41 |             0% |            100% |   0% |   0.113 |  -0.113 |
+| MOM              | all reinsert          |     31 |           100% |              0% |   0% |  -0.079 |   0.079 |
+| MOM              | all no reinsert       |     41 |           100% |              0% |   0% |  -0.240 |   0.240 |
+| MOM              | all insertion methods |    164 |        63.415% |         36.585% |   0% |  -0.055 |   0.055 |
+| BAF              | single no reinsert    |     51 |        31.373% |         68.627% |   0% |   0.156 |  -0.156 |
+| BAF              | single reinsert       |     41 |             0% |            100% |   0% |   1.035 |  -1.035 |
+| BAF              | all reinsert          |     31 |        64.516% |         35.484% |   0% |  -0.221 |   0.221 |
+| BAF              | all no reinsert       |     41 |        46.341% |         53.659% |   0% |  -0.033 |   0.033 |
+| BAF              | all insertion methods |    164 |        33.537% |         66.463% |   0% |   0.257 |  -0.257 |
+| GTSP + MOM + BAF | single no reinsert    |     51 |        33.333% |         66.667% |   0% |   0.039 |  -0.039 |
+| GTSP + MOM + BAF | single reinsert       |     41 |             0% |            100% |   0% |   0.385 |  -0.385 |
+| GTSP + MOM + BAF | all reinsert          |     31 |        77.419% |         22.581% |   0% |  -0.067 |   0.067 |
+| GTSP + MOM + BAF | all no reinsert       |     41 |        97.561% |          2.439% |   0% |  -0.215 |   0.215 |
+| GTSP + MOM + BAF | all insertion methods |    164 |        49.390% |         50.610% |   0% |   0.042 |  -0.042 |
 
 ## gap_w_cluster_size
 
 | graph            | insertion method      | points | uniform better | weighted better | ties    | avg U-W | avg W-U |
 | ---------------- | --------------------- | -----: | -------------: | --------------: | ------: | ------: | ------: |
-| GTSP             | single no reinsert    |     56 |        60.714% |         26.786% | 12.500% |  -0.032 |   0.032 |
-| GTSP             | single reinsert       |     56 |        37.500% |          3.571% | 58.929% |  -0.014 |   0.014 |
-| GTSP             | all reinsert          |     56 |        42.857% |         12.500% | 44.643% |  -0.045 |   0.045 |
-| GTSP             | all no reinsert       |     56 |        82.143% |              0% | 17.857% |  -0.113 |   0.113 |
-| GTSP             | all insertion methods |    224 |        55.804% |         10.714% | 33.482% |  -0.051 |   0.051 |
-| MOM              | single no reinsert    |     28 |        46.429% |         53.571% |      0% |  -0.001 |   0.001 |
-| MOM              | single reinsert       |     28 |        17.857% |         46.429% | 35.714% |   0.008 |  -0.008 |
-| MOM              | all reinsert          |     28 |        78.571% |          7.143% | 14.286% |  -0.028 |   0.028 |
-| MOM              | all no reinsert       |     28 |        82.143% |              0% | 17.857% |  -0.048 |   0.048 |
-| MOM              | all insertion methods |    112 |        56.250% |         26.786% | 16.964% |  -0.017 |   0.017 |
-| BAF              | single no reinsert    |     41 |        31.707% |         68.293% |      0% |   0.966 |  -0.966 |
-| BAF              | single reinsert       |     41 |        19.512% |         75.610% |  4.878% |   0.574 |  -0.574 |
-| BAF              | all reinsert          |     41 |        65.854% |         26.829% |  7.317% |  -0.015 |   0.015 |
-| BAF              | all no reinsert       |     41 |        60.976% |         12.195% | 26.829% |  -0.051 |   0.051 |
-| BAF              | all insertion methods |    164 |        44.512% |         45.732% |  9.756% |   0.369 |  -0.369 |
-| GTSP + MOM + BAF | single no reinsert    |     66 |        39.394% |         60.606% |      0% |   0.241 |  -0.241 |
-| GTSP + MOM + BAF | single reinsert       |     66 |        27.273% |         54.545% | 18.182% |   0.144 |  -0.144 |
-| GTSP + MOM + BAF | all reinsert          |     66 |        84.848% |          4.545% | 10.606% |  -0.031 |   0.031 |
-| GTSP + MOM + BAF | all no reinsert       |     66 |        92.424% |              0% |  7.576% |  -0.087 |   0.087 |
-| GTSP + MOM + BAF | all insertion methods |    264 |        60.985% |         29.924% |  9.091% |   0.067 |  -0.067 |
+| GTSP             | single no reinsert    |     56 |        37.500% |         21.429% | 41.071% |  -0.031 |   0.031 |
+| GTSP             | single reinsert       |     56 |        17.857% |          8.929% | 73.214% |  -0.013 |   0.013 |
+| GTSP             | all reinsert          |     56 |            25% |          8.929% | 66.071% |  -0.043 |   0.043 |
+| GTSP             | all no reinsert       |     56 |        39.286% |          1.786% | 58.929% |  -0.113 |   0.113 |
+| GTSP             | all insertion methods |    224 |        29.911% |         10.268% | 59.821% |  -0.050 |   0.050 |
+| MOM              | single no reinsert    |      8 |            50% |         37.500% | 12.500% |  -0.014 |   0.014 |
+| MOM              | single reinsert       |      8 |        37.500% |         37.500% |     25% |   0.003 |  -0.003 |
+| MOM              | all reinsert          |      8 |            50% |         12.500% | 37.500% |  -0.084 |   0.084 |
+| MOM              | all no reinsert       |      8 |        62.500% |             25% | 12.500% |  -0.116 |   0.116 |
+| MOM              | all insertion methods |     32 |            50% |         28.125% | 21.875% |  -0.053 |   0.053 |
+| BAF              | single no reinsert    |     41 |        51.220% |         46.341% |  2.439% |   0.906 |  -0.906 |
+| BAF              | single reinsert       |     41 |        24.390% |         48.780% | 26.829% |   0.576 |  -0.576 |
+| BAF              | all reinsert          |     41 |        24.390% |         19.512% | 56.098% |  -0.019 |   0.019 |
+| BAF              | all no reinsert       |     41 |        17.073% |         12.195% | 70.732% |  -0.050 |   0.050 |
+| BAF              | all insertion methods |    164 |        29.268% |         31.707% | 39.024% |   0.353 |  -0.353 |
+| GTSP + MOM + BAF | single no reinsert    |     61 |        44.262% |         39.344% | 16.393% |   0.295 |  -0.295 |
+| GTSP + MOM + BAF | single reinsert       |     61 |        22.951% |         39.344% | 37.705% |   0.185 |  -0.185 |
+| GTSP + MOM + BAF | all reinsert          |     61 |        32.787% |         14.754% | 52.459% |  -0.034 |   0.034 |
+| GTSP + MOM + BAF | all no reinsert       |     61 |        44.262% |          6.557% | 49.180% |  -0.091 |   0.091 |
+| GTSP + MOM + BAF | all insertion methods |    244 |        36.066% |             25% | 38.934% |   0.089 |  -0.089 |
 

@@ -310,8 +310,8 @@ def render_tex(method_timings: list[MethodTiming]) -> str:
         "% For each run, the cumulative values at the last logged improvement are used.",
         "% Times and insertion counts are pooled within each library.",
         "% The overall mean gives equal weight to GTSP_LIB, BAF_LIB, and MOM_LIB.",
-        "% LARGE_LIB is excluded from the overall mean because it contains only three methods.",
-        "% Relative speed = slowest overall mean / method overall mean.",
+        "% LARGE_LIB is excluded from the overall mean because it contains only three variants.",
+        "% Relative speed = slowest overall mean / variant overall mean.",
         *(
             f"\\definecolor{{{color_name(method_name)}}}{{HTML}}{{{METHOD_COLORS[method_name]}}}"
             for _abbreviation, method_name in METHODS
@@ -360,16 +360,16 @@ def render_tex(method_timings: list[MethodTiming]) -> str:
             ),
             (
                 r"\caption{Mean elapsed time per vertex insertion and relative "
-                r"insertion speed for all eight methods, ordered from the slowest "
+                r"insertion speed for all eight \AKrr{variants}, ordered from the slowest "
                 r"to the fastest. "
                 r"For each run, the cumulative elapsed time and insertion count at "
                 r"the last logged improvement are used. Times and counts are pooled "
                 r"over all instances and runs within each library. The overall mean "
                 r"assigns equal weight to GTSP\_LIB, BAF\_LIB, and MOM\_LIB, on "
-                r"which all eight methods were evaluated. LARGE\_LIB is excluded "
+                r"which all eight \AKrr{variants} were evaluated. LARGE\_LIB is excluded "
                 r"from the overall mean because results are available only for USWR, "
                 r"UAWR, and UANR. Relative speed "
-                r"is computed with respect to the slowest method, whose speed is "
+                r"is computed with respect to the slowest \AKrr{variant}, whose speed is "
                 r"normalised to $1$.}"
             ),
             r"\label{tab:vertex-insertion-timing}",
@@ -392,7 +392,7 @@ def render_tex(method_timings: list[MethodTiming]) -> str:
         lines.append(f"% {timing.abbreviation}: {coverage}")
     lines.extend(
         [
-            "% Method abbreviations:",
+            "% Variant abbreviations:",
             "% USNR/WSNR = uniform/weighted single with no reinsertions.",
             "% USWR/WSWR = uniform/weighted single with reinsertions.",
             "% UAWR/WAWR = uniform/weighted all with reinsertions.",
@@ -409,7 +409,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Generate a LaTeX table comparing the mean vertex-insertion time "
-            "and relative speed of all eight algorithm variants."
+            "and relative speed of all eight variants."
         )
     )
     parser.add_argument(

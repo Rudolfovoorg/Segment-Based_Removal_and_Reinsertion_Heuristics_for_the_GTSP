@@ -2,20 +2,20 @@
 % Computed columns use the mean solution from the first 10 runs.
 % Error is 100*((mean_solution - best_solution)/best_solution).
 % USWRf = fast uniform single with reinsertions; UAWRf = fast uniform all with reinsertions; UANRf = fast uniform all no reinsertions.
-% For all three methods, a run is stopped after 5000 consecutive iterations without an improvement.
-\begin{table}[htbp]
+% For all three variants, a run is stopped after 5 seconds without an improvement.
+\begin{table}[H]
 \centering
 \small
-\begin{tabular}{lrrrrrrrr}
+\begin{tabular}{l|rrrrr|rrr}
 \hline
 Dataset & LNS & LKH & MA & Basic ILS & Refined ILS & USWRf & UAWRf & UANRf \\
 \hline
-GTSP\_LIB & 0.0105 & 0.0065 & 0.0108 & 0.0253 & 0.0148 & 0.3493 & 0.2938 & 0.5068 \\
-BAF\_LIB & 0.07 & 6.51 & 0.29 & 0.17 & 0.17 & 13.4393 & 1.1500 & 1.2982 \\
-MOM\_LIB & 0.02 & 0.82 & 0.03 & 0.09 & 0.09 & 0.9893 & 0.5976 & 1.4544 \\
+GTSP\_LIB & 0.0105 & \underline{\textbf{0.0065}} & 0.0108 & 0.0253 & 0.0148 & 0.2855 & \textbf{0.2841} & 0.4248 \\
+BAF\_LIB & \underline{\textbf{0.07}} & 6.51 & 0.29 & 0.17 & 0.17 & 13.3809 & \textbf{1.1497} & 1.2078 \\
+MOM\_LIB & \underline{\textbf{0.02}} & 0.82 & 0.03 & 0.09 & 0.09 & 0.9445 & \textbf{0.6759} & 1.3748 \\
 \hline
 \end{tabular}
-\caption{Average percentage error from the best solution for each benchmark library. For USWRf, UAWRf, and UANRf, the error is computed as $100((x-x^*)/x^*)$, where $x$ is the mean solution from the first 10 runs and $x^*$ is the official best-known solution. For all three methods, a run is stopped after 5000 consecutive iterations without an improvement.}
+\caption{Average percentage error from the best solution for each benchmark library. For USWRf, UAWRf, and UANRf, the error is computed as $100((x-x^*)/x^*)$, where $x$ is the mean solution from the first 10 runs and $x^*$ is the official best-known solution. \AKrr{For all three variants, a run is stopped after 5 seconds without an improvement.}}
 \label{tab:average-error-comparison}
 \end{table}
 

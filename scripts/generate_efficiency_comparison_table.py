@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from generate_average_error_table_with_limits import (
-    parse_positive_iteration_limit,
+    parse_positive_time_limit,
 )
 
 
@@ -19,10 +19,11 @@ OUTPUT_FILENAME = "efficiency_comparison_table.tex"
 RUNS_TO_AVERAGE = 10
 PROCESSOR_TIME_MULTIPLIER = 1.474
 COMPUTED_METHODS = (
-    ("USWR", "UNIFORM_SINGLE_REINSERT_FAST"),
-    ("UAWR", "UNIFORM_ALL_REINSERT_FAST"),
-    ("UANR", "UNIFORM_ALL_NO_REINSERT_FAST"),
+    ("USWRf", "UNIFORM_SINGLE_REINSERT_FAST"),
+    ("UAWRf", "UNIFORM_ALL_REINSERT_FAST"),
+    ("UANRf", "UNIFORM_ALL_NO_REINSERT_FAST"),
 )
+STANDARD_COMPARISONS = (("fast", 0.5), ("slow", 5.0))
 FLOAT_PATTERN = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 INSERT_VERTEX_LIMIT_RE = re.compile(
     r"^\s*InsertVertexLimit\s*:\s*(\d+)\s*$"
@@ -259,55 +260,9 @@ def estimate_insertion_budget_time(
     return selected.elapsed_seconds + remaining_insertions / speed
 
 
-def average_iteration_speed(run: tuple[TracePoint, ...]) -> float:
-    last_measured = next(
-        (point for point in reversed(run) if point.iteration >= 0),
-        None,
-    )
-    if last_measured is None:
-        raise ValueError("cannot estimate iteration speed")
-
-    initial = run[0]
-    iteration_span = last_measured.iteration - initial.iteration
-    time_span = last_measured.elapsed_seconds - initial.elapsed_seconds
-    if iteration_span > 0 and time_span > 0:
-        return iteration_span / time_span
-    if last_measured.elapsed_seconds > 0:
-        return (last_measured.iteration + 1) / last_measured.elapsed_seconds
-    raise ValueError("cannot estimate iteration speed")
-
-
-def estimate_iteration_stopping_time(
-    run: tuple[TracePoint, ...],
-    selected_index: int,
-    stopping_iteration: int,
-) -> float:
-    selected = run[selected_index]
-    if stopping_iteration <= selected.iteration:
-        return selected.elapsed_seconds
-
-    if selected_index + 1 < len(run):
-        following = run[selected_index + 1]
-        iteration_span = following.iteration - selected.iteration
-        time_span = following.elapsed_seconds - selected.elapsed_seconds
-        if (
-            iteration_span > 0
-            and time_span >= 0
-            and stopping_iteration <= following.iteration
-        ):
-            fraction = (
-                (stopping_iteration - selected.iteration) / iteration_span
-            )
-            return selected.elapsed_seconds + fraction * time_span
-
-    speed = average_iteration_speed(run)
-    remaining_iterations = stopping_iteration - selected.iteration
-    return selected.elapsed_seconds + remaining_iterations / speed
-
-
 def measure_run(
     run: tuple[TracePoint, ...],
-    early_stopping_limit: int | None,
+    early_stopping_time_limit: float | None,
     insert_vertex_limit: int,
 ) -> RunMeasurement:
     selected_index = len(run) - 1
@@ -318,25 +273,18 @@ def measure_run(
     )
     estimated_time = full_budget_time
 
-    if early_stopping_limit is not None:
+    if early_stopping_time_limit is not None:
         selected_index = 0
         for candidate_index in range(1, len(run)):
             previous = run[selected_index]
             candidate = run[candidate_index]
-            iteration_gap = candidate.iteration - previous.iteration
-            if iteration_gap > early_stopping_limit:
+            elapsed_gap = candidate.elapsed_seconds - previous.elapsed_seconds
+            if elapsed_gap > early_stopping_time_limit:
                 break
             selected_index = candidate_index
 
-        stopping_iteration = (
-            run[selected_index].iteration + early_stopping_limit
-        )
         estimated_time = min(
-            estimate_iteration_stopping_time(
-                run,
-                selected_index,
-                stopping_iteration,
-            ),
+            run[selected_index].elapsed_seconds + early_stopping_time_limit,
             full_budget_time,
         )
     return RunMeasurement(
@@ -347,10 +295,10 @@ def measure_run(
 
 def calculate_statistics(
     result: ResultFile,
-    early_stopping_limit: int | None,
+    early_stopping_time_limit: float | None,
 ) -> MethodStatistics:
     measurements = [
-        measure_run(run, early_stopping_limit, result.insert_vertex_limit)
+        measure_run(run, early_stopping_time_limit, result.insert_vertex_limit)
         for run in result.runs
     ]
     mean_solution = statistics.fmean(
@@ -369,8 +317,8 @@ def calculate_statistics(
 
 
 def resolve_method_limits(
-    positional_limits: list[int],
-) -> dict[str, int | None]:
+    positional_limits: list[float],
+) -> dict[str, float | None]:
     method_names = [method_name for _header, method_name in COMPUTED_METHODS]
     if not positional_limits:
         return dict.fromkeys(method_names)
@@ -378,13 +326,13 @@ def resolve_method_limits(
         return dict.fromkeys(method_names, positional_limits[0])
     if len(positional_limits) == len(method_names):
         return dict(zip(method_names, positional_limits, strict=True))
-    raise ValueError("expected zero, one, or three iteration limits")
+    raise ValueError("expected zero, one, or three time limits")
 
 
 def collect_statistics(
     data_root: Path,
     results_dir_name: str,
-    method_limits: dict[str, int | None],
+    method_limits: dict[str, float | None],
 ) -> dict[tuple[str, str], MethodStatistics]:
     results_root = data_root / "gtsp_lib" / results_dir_name
     if not results_root.is_dir():
@@ -416,54 +364,57 @@ def format_time(value: float) -> str:
     return f"{value:.2f}"
 
 
-def format_limit(value: int) -> str:
-    return str(value)
+def format_limit(value: float) -> str:
+    return f"{value:g}"
 
 
-def limit_description(method_limits: dict[str, int | None]) -> str:
+def limit_description(method_limits: dict[str, float | None]) -> str:
     limits = [method_limits[method_name] for _header, method_name in COMPUTED_METHODS]
     if all(limit is None for limit in limits):
         return "No early-stopping limit is applied."
     if len(set(limits)) == 1:
         return (
-            "For all three proposed methods, a run is stopped after "
-            f"{format_limit(limits[0])} consecutive iterations without "
-            "an improvement."
+            "For all three proposed variants, a run is stopped after "
+            f"{format_limit(limits[0])} seconds without an improvement."
         )
     assignments = ", ".join(
         f"{header}: {format_limit(method_limits[method_name])}"
         for header, method_name in COMPUTED_METHODS
     )
     return (
-        "The method-specific limits on consecutive iterations without "
+        "The variant-specific limits on consecutive time without "
         f"an improvement are {assignments}."
     )
 
 
 def render_tex(
     statistics_by_instance: dict[tuple[str, str], MethodStatistics],
-    method_limits: dict[str, int | None],
+    method_limits: dict[str, float | None],
+    comparison_name: str | None = None,
 ) -> str:
+    method_profile = comparison_name.capitalize() if comparison_name else ""
+    table_label = "tab:efficiency-comparison"
+    if comparison_name:
+        table_label += f"-{comparison_name}"
     lines = [
         "% Generated by scripts/generate_efficiency_comparison_table.py.",
         "% Published values are transcribed from Table 5 of Pop et al. (2024).",
-        f"% Proposed-method values are means of the first {RUNS_TO_AVERAGE} runs.",
-        "% A limited run stops after the specified number of consecutive top-level iterations without improvement.",
-        "% Its runtime includes the unsuccessful iterations up to the stopping limit.",
-        "% Runtime is interpolated when the stopping iteration is bracketed by logged improvements; otherwise it is extrapolated using that run's average iteration speed.",
-        f"% Proposed-method runtimes are multiplied by {PROCESSOR_TIME_MULTIPLIER} for processor-speed normalization.",
+        f"% Proposed-variant values are means of the first {RUNS_TO_AVERAGE} runs.",
+        "% A limited run stops after the specified consecutive time without improvement.",
+        "% Its runtime includes the final unsuccessful interval up to the stopping limit.",
+        f"% Proposed-variant runtimes are multiplied by {PROCESSOR_TIME_MULTIPLIER} for processor-speed normalization.",
         f"% {limit_description(method_limits)}",
-        r"\begin{table}[htbp]",
+        r"\begin{table}[H]",
         r"\centering",
         r"\scriptsize",
         r"\setlength{\tabcolsep}{2pt}",
-        r"\begin{adjustbox}{max width=\textwidth}",
+        r"\begin{adjustbox}{max width=0.725\textwidth}",
         r"\begin{tabular}{@{}rlrrrrrrrrrrrrrrrr@{}}",
         r"\toprule",
         (
             r" & & \multicolumn{2}{c}{LKH} & \multicolumn{6}{c}{LNS} & "
-            r"\multicolumn{2}{c}{MA} & \multicolumn{2}{c}{USWR} & "
-            r"\multicolumn{2}{c}{UAWR} & \multicolumn{2}{c}{UANR} \\"
+            r"\multicolumn{2}{c}{MA} & \multicolumn{2}{c}{USWRf} & "
+            r"\multicolumn{2}{c}{UAWRf} & \multicolumn{2}{c}{UANRf} \\"
         ),
         (
             r"\cmidrule(lr){3-4}\cmidrule(lr){5-10}\cmidrule(lr){11-12}"
@@ -471,9 +422,14 @@ def render_tex(
         ),
         (
             r" & & & & \multicolumn{2}{c}{Slow} & \multicolumn{2}{c}{Medium} & "
-            r"\multicolumn{2}{c}{Fast} & & & & & & & & \\"
+            r"\multicolumn{2}{c}{Fast} & & & "
+            + " & ".join([rf"\multicolumn{{2}}{{c}}{{{method_profile}}}"] * 3)
+            + r" \\"
         ),
-        r"\cmidrule(lr){5-6}\cmidrule(lr){7-8}\cmidrule(lr){9-10}",
+        (
+            r"\cmidrule(lr){5-6}\cmidrule(lr){7-8}\cmidrule(lr){9-10}"
+            r"\cmidrule(lr){13-14}\cmidrule(lr){15-16}\cmidrule(lr){17-18}"
+        ),
         (
             r"No. & Instance name & "
             + " & ".join([r"$\bar{e}$ (\%) & Time (s)"] * 8)
@@ -515,15 +471,15 @@ def render_tex(
             r"\end{adjustbox}",
             (
                 r"\caption{Efficiency comparison for LKH, LNS, MA, and the "
-                r"fast implementations of the proposed methods. The LKH, LNS, and MA values are reproduced "
-                r"from Table~5 of~\cite{POP2024819}. For each proposed method, "
+                r"fast implementations of the proposed \AKrr{variants}. The LKH, LNS, and MA values are reproduced "
+                r"from Table~5 of~\cite{POP2024819}. For each proposed \AKrr{variant}, "
                 f"$\\bar{{e}}$ and time are averages over the first {RUNS_TO_AVERAGE} "
-                r"runs. The reported times include the estimated unsuccessful "
-                r"iterations before stopping and are multiplied by "
+                r"runs. \AKrr{The reported times include the final interval "
+                r"without improvement and are multiplied by "
                 f"${PROCESSOR_TIME_MULTIPLIER}$ to account for the processor-speed "
-                f"difference. {limit_description(method_limits)}}}"
+                f"difference. {limit_description(method_limits)}}}}}"
             ),
-            r"\label{tab:efficiency-comparison-fast}",
+            rf"\label{{{table_label}}}",
             r"\end{table}",
             "",
         ]
@@ -544,11 +500,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "limits",
         nargs="*",
-        type=parse_positive_iteration_limit,
-        metavar="Q",
+        type=parse_positive_time_limit,
+        metavar="SECONDS",
         help=(
-            "zero limits disable early stopping; one limit applies to all methods; "
-            "three iteration limits apply to USWR, UAWR, and UANR, in that order"
+            "zero limits disable early stopping; one limit applies to all variants; "
+            "three time limits apply to USWRf, UAWRf, and UANRf, in that order"
+        ),
+    )
+    parser.add_argument(
+        "--standard-comparisons",
+        action="store_true",
+        help=(
+            "generate both standard tables: fast with a 0.5-second limit and "
+            "slow with a 5-second limit"
         ),
     )
     parser.add_argument(
@@ -572,9 +536,23 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     args = parser.parse_args()
+    if args.standard_comparisons and args.limits:
+        parser.error("positional limits cannot be used with --standard-comparisons")
     if len(args.limits) not in (0, 1, len(COMPUTED_METHODS)):
-        parser.error("expected zero, one, or three iteration limits")
+        parser.error("expected zero, one, or three time limits")
     return args
+
+
+def standard_name(method_limits: dict[str, float | None]) -> str | None:
+    limits = set(method_limits.values())
+    if len(limits) != 1 or None in limits:
+        return None
+    common_limit = next(iter(limits))
+    assert common_limit is not None
+    for comparison_name, standard_limit in STANDARD_COMPARISONS:
+        if math.isclose(common_limit, standard_limit, rel_tol=0.0, abs_tol=1e-12):
+            return comparison_name
+    return None
 
 
 def main() -> None:
@@ -583,28 +561,56 @@ def main() -> None:
     if not data_root.is_dir():
         raise SystemExit(f"Data root not found: {data_root}")
 
-    try:
+    if args.standard_comparisons:
+        comparison_limits = [
+            (
+                comparison_name,
+                resolve_method_limits([time_limit]),
+            )
+            for comparison_name, time_limit in STANDARD_COMPARISONS
+        ]
+    else:
         method_limits = resolve_method_limits(args.limits)
-        statistics_by_instance = collect_statistics(
-            data_root,
-            args.results_dir_name,
-            method_limits,
-        )
+        comparison_limits = [(standard_name(method_limits), method_limits)]
+
+    rendered_tables: list[str] = []
+    generated_statistics: list[
+        tuple[str | None, dict[str, float | None], dict[tuple[str, str], MethodStatistics]]
+    ] = []
+    try:
+        for comparison_name, method_limits in comparison_limits:
+            statistics_by_instance = collect_statistics(
+                data_root,
+                args.results_dir_name,
+                method_limits,
+            )
+            generated_statistics.append(
+                (comparison_name, method_limits, statistics_by_instance)
+            )
+            rendered_tables.append(
+                render_tex(
+                    statistics_by_instance,
+                    method_limits,
+                    comparison_name=comparison_name,
+                )
+            )
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
-        render_tex(statistics_by_instance, method_limits),
+        "\n".join(rendered_tables),
         encoding="utf-8",
     )
 
     print(f"Instances: {len(SURVEY_ENTRIES)}")
-    print(f"Runs per instance and method: {RUNS_TO_AVERAGE}")
-    for header, method_name in COMPUTED_METHODS:
-        limit = method_limits[method_name]
-        limit_text = "unrestricted" if limit is None else format_limit(limit)
-        print(f"{header} non-improving-iteration limit: {limit_text}")
+    print(f"Runs per instance and variant: {RUNS_TO_AVERAGE}")
+    for comparison_name, method_limits, _statistics in generated_statistics:
+        prefix = f"{comparison_name}: " if comparison_name else ""
+        for header, method_name in COMPUTED_METHODS:
+            limit = method_limits[method_name]
+            limit_text = "unrestricted" if limit is None else f"{format_limit(limit)} s"
+            print(f"{prefix}{header} non-improving-time limit: {limit_text}")
     print(f"Processor time multiplier: {PROCESSOR_TIME_MULTIPLIER}")
     print(f"Wrote: {args.output.resolve()}")
 

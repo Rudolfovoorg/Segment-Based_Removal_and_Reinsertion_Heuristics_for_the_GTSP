@@ -86,6 +86,16 @@ SIZE_RE = re.compile(rf"\bSize:\s*({FLOAT_PATTERN})")
 INITIAL_RE = re.compile(r"\bInitial\b")
 ITERATION_RE = re.compile(r"\bIteration:\s*(\d+)")
 OFFICIAL_BEST_RE = re.compile(r"^\s*OfficialBest\s*:\s*(\S+)\s*$")
+TIME_RE = re.compile(r"^\s*Time:\s*(?P<time>.*?)\s*,\s*Size:")
+TIME_COMPONENT_RE = re.compile(r"(\d+)(d|h|ms|us|m|s)\b")
+TIME_FACTORS = {
+    "d": 86400.0,
+    "h": 3600.0,
+    "m": 60.0,
+    "s": 1.0,
+    "ms": 1e-3,
+    "us": 1e-6,
+}
 
 
 @dataclass(frozen=True)
@@ -105,7 +115,7 @@ class SummaryRecord:
 @dataclass(frozen=True)
 class Improvement:
     solution: float
-    iteration: int
+    elapsed_seconds: float
 
 
 def natural_key(text: str) -> list[object]:
@@ -123,49 +133,52 @@ def parse_float(raw_value: str) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def parse_positive_iteration_limit(raw_value: str) -> int:
+def parse_positive_time_limit(raw_value: str) -> float:
     value = parse_float(raw_value)
-    if value is None or value <= 0 or not value.is_integer():
+    if value is None or value <= 0:
         raise argparse.ArgumentTypeError(
-            "iteration limit must be a positive integer, with scientific "
+            "time limit must be a positive number of seconds, with scientific "
             f"notation allowed; received {raw_value!r}"
         )
-    return int(value)
+    return value
+
+
+def parse_elapsed_seconds(raw_value: str) -> float | None:
+    components = TIME_COMPONENT_RE.findall(raw_value)
+    if not components:
+        return None
+    return sum(int(value) * TIME_FACTORS[unit] for value, unit in components)
 
 
 def parse_improvement(line: str) -> Improvement | None:
     size_match = SIZE_RE.search(line)
-    if size_match is None:
+    time_match = TIME_RE.match(line)
+    if size_match is None or time_match is None:
         return None
     solution = parse_float(size_match.group(1))
-    if solution is None:
+    elapsed_seconds = parse_elapsed_seconds(time_match.group("time"))
+    if solution is None or elapsed_seconds is None:
         return None
-
-    iteration_match = ITERATION_RE.search(line)
-    if iteration_match is not None:
-        iteration = int(iteration_match.group(1))
-    elif INITIAL_RE.search(line) is not None:
-        iteration = -1
-    else:
+    if ITERATION_RE.search(line) is None and INITIAL_RE.search(line) is None:
         return None
-    return Improvement(solution=solution, iteration=iteration)
+    return Improvement(solution=solution, elapsed_seconds=elapsed_seconds)
 
 
 def select_run_solution(
     improvements: list[Improvement],
-    iteration_limit: int | None,
+    time_limit_seconds: float | None,
 ) -> float | None:
     if not improvements:
         return None
-    if iteration_limit is None:
+    if time_limit_seconds is None:
         return improvements[-1].solution
 
     selected = improvements[0]
     for improvement in improvements[1:]:
-        iteration_gap = improvement.iteration - selected.iteration
-        if iteration_gap < 0:
+        elapsed_gap = improvement.elapsed_seconds - selected.elapsed_seconds
+        if elapsed_gap < 0:
             return None
-        if iteration_gap > iteration_limit:
+        if elapsed_gap > time_limit_seconds:
             break
         selected = improvement
     return selected.solution
@@ -173,7 +186,7 @@ def select_run_solution(
 
 def parse_result(
     path: Path,
-    iteration_limit: int | None,
+    time_limit_seconds: float | None,
 ) -> tuple[float | None, float | None]:
     run_results: list[float | None] = []
     current_improvements: list[Improvement] = []
@@ -182,11 +195,11 @@ def parse_result(
     official_best: float | None = None
 
     def finish_run() -> None:
-        if iteration_limit is None:
+        if time_limit_seconds is None:
             run_results.append(current_last_solution)
         else:
             run_results.append(
-                select_run_solution(current_improvements, iteration_limit)
+                select_run_solution(current_improvements, time_limit_seconds)
             )
 
     with path.open("r", encoding="utf-8", errors="replace") as handle:
@@ -235,7 +248,7 @@ def resolve_dataset_dir(data_root: Path, candidates: tuple[str, ...]) -> Path | 
 def collect_records(
     data_root: Path,
     results_dir_name: str,
-    method_limits: dict[str, int | None],
+    method_limits: dict[str, float | None],
 ) -> tuple[list[SummaryRecord], list[tuple[Path, str]]]:
     records: list[SummaryRecord] = []
     skipped: list[tuple[Path, str]] = []
@@ -340,54 +353,61 @@ def format_error(value: float | None) -> str:
     return f"{value:.4f}"
 
 
-def format_limit(value: int) -> str:
-    return str(value)
+def emphasize(value: str, *, bold: bool, underline: bool) -> str:
+    if bold:
+        value = rf"\textbf{{{value}}}"
+    if underline:
+        value = rf"\underline{{{value}}}"
+    return value
 
 
-def limit_description(method_limits: dict[str, int | None]) -> str:
+def format_limit(value: float) -> str:
+    return f"{value:g}"
+
+
+def limit_description(method_limits: dict[str, float | None]) -> str:
     limits = [method_limits[method_name] for _header, method_name in COMPUTED_METHODS]
     if all(limit is None for limit in limits):
         return "No early-stopping limit is applied."
     if len(set(limits)) == 1:
         return (
-            "For all three methods, a run is stopped after "
-            f"{format_limit(limits[0])} consecutive iterations without an "
-            "improvement."
+            "For all three variants, a run is stopped after "
+            f"{format_limit(limits[0])} seconds without an improvement."
         )
     assignments = ", ".join(
         f"{header}: {format_limit(method_limits[method_name])}"
         for header, method_name in COMPUTED_METHODS
     )
     return (
-        "The method-specific limits on consecutive iterations without an "
+        "The variant-specific limits on consecutive time without an "
         f"improvement are {assignments}."
     )
 
 
-def caption(method_limits: dict[str, int | None]) -> str:
+def caption(method_limits: dict[str, float | None]) -> str:
     return (
         "Average percentage error from the best solution for each benchmark "
         "library. For USWRf, UAWRf, and UANRf, the error is computed as "
         "$100((x-x^*)/x^*)$, where $x$ is the mean solution from the first "
         f"{RUNS_TO_AVERAGE} runs and $x^*$ is the official best-known solution. "
-        f"{limit_description(method_limits)}"
+        f"\\AKrr{{{limit_description(method_limits)}}}"
     )
 
 
 def render_tex(
     averages: dict[tuple[str, str], float],
     counts: dict[tuple[str, str], int],
-    method_limits: dict[str, int | None],
+    method_limits: dict[str, float | None],
 ) -> str:
     headers = ("Dataset", *REFERENCE_HEADERS, *(header for header, _ in COMPUTED_METHODS))
-    column_format = "l" + "r" * (len(headers) - 1)
+    column_format = "l|rrrrr|rrr"
     lines = [
         "% Generated by scripts/generate_average_error_table_with_limits.py.",
         f"% Computed columns use the mean solution from the first {RUNS_TO_AVERAGE} runs.",
         "% Error is 100*((mean_solution - best_solution)/best_solution).",
         "% USWRf = fast uniform single with reinsertions; UAWRf = fast uniform all with reinsertions; UANRf = fast uniform all no reinsertions.",
         f"% {limit_description(method_limits)}",
-        "\\begin{table}[htbp]",
+        "\\begin{table}[H]",
         "\\centering",
         "\\small",
         f"\\begin{{tabular}}{{{column_format}}}",
@@ -397,9 +417,48 @@ def render_tex(
     ]
 
     for dataset_label, _dataset_key, _candidates in DATASETS:
-        row = [dataset_label, *REFERENCE_ERRORS[dataset_label]]
+        reference_values = [float(value) for value in REFERENCE_ERRORS[dataset_label]]
+        computed_values = [
+            averages.get((dataset_label, method_name))
+            for _header, method_name in COMPUTED_METHODS
+        ]
+        finite_computed_values = [
+            value
+            for value in computed_values
+            if value is not None and math.isfinite(value)
+        ]
+        reference_minimum = min(reference_values)
+        computed_minimum = min(finite_computed_values, default=math.inf)
+        overall_minimum = min(reference_minimum, computed_minimum)
+        row = [dataset_label]
+        for raw_value, value in zip(
+            REFERENCE_ERRORS[dataset_label], reference_values, strict=True
+        ):
+            row.append(
+                emphasize(
+                    raw_value,
+                    bold=math.isclose(value, reference_minimum),
+                    underline=math.isclose(value, overall_minimum),
+                )
+            )
         for _header, method_name in COMPUTED_METHODS:
-            row.append(format_error(averages.get((dataset_label, method_name))))
+            value = averages.get((dataset_label, method_name))
+            formatted = format_error(value)
+            row.append(
+                emphasize(
+                    formatted,
+                    bold=(
+                        value is not None
+                        and math.isfinite(value)
+                        and math.isclose(value, computed_minimum)
+                    ),
+                    underline=(
+                        value is not None
+                        and math.isfinite(value)
+                        and math.isclose(value, overall_minimum)
+                    ),
+                )
+            )
         lines.append(" & ".join(row) + r" \\")
 
     lines.extend(
@@ -424,8 +483,8 @@ def render_tex(
 
 
 def resolve_method_limits(
-    positional_limits: list[int],
-) -> dict[str, int | None]:
+    positional_limits: list[float],
+) -> dict[str, float | None]:
     method_names = [method_name for _header, method_name in COMPUTED_METHODS]
     if not positional_limits:
         return dict.fromkeys(method_names)
@@ -433,7 +492,7 @@ def resolve_method_limits(
         return dict.fromkeys(method_names, positional_limits[0])
     if len(positional_limits) == len(method_names):
         return dict(zip(method_names, positional_limits, strict=True))
-    raise ValueError("expected zero, one, or three iteration limits")
+    raise ValueError("expected zero, one, or three time limits")
 
 
 def parse_args() -> argparse.Namespace:
@@ -450,11 +509,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "limits",
         nargs="*",
-        type=parse_positive_iteration_limit,
-        metavar="Q",
+        type=parse_positive_time_limit,
+        metavar="SECONDS",
         help=(
-            "zero limits disable early stopping; one limit applies to all methods; "
-            "three iteration limits apply to USWRf, UAWRf, and UANRf, in that order"
+            "zero limits disable early stopping; one limit applies to all variants; "
+            "three time limits apply to USWRf, UAWRf, and UANRf, in that order"
         ),
     )
     parser.add_argument(
@@ -482,7 +541,7 @@ def parse_args() -> argparse.Namespace:
     )
     args = parser.parse_args()
     if len(args.limits) not in (0, 1, len(COMPUTED_METHODS)):
-        parser.error("expected zero, one, or three iteration limits")
+        parser.error("expected zero, one, or three time limits")
     return args
 
 
@@ -513,7 +572,7 @@ def main() -> None:
     for header, method_name in COMPUTED_METHODS:
         limit = method_limits[method_name]
         limit_text = "unrestricted" if limit is None else format_limit(limit)
-        print(f"{header} non-improving-iteration limit: {limit_text}")
+        print(f"{header} non-improving-time limit: {limit_text} s")
     print("Baseline mode: official")
     print(f"Wrote: {args.output.resolve()}")
     if skipped:
